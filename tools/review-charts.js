@@ -5,11 +5,12 @@
              r / e (real open / close, epoch s), o h l c, sp (speed at the close, pts/s over 10 s), sm (fastest second),
              up / dn (tick wiggles: new prices above / below the open), ru / rd (their 90 % mark over the last 20 bars)
      zones : [first bar, last bar, low, high, dir (+1 bull, -1 bear), formed at (epoch s)]
-     m1    : 1-minute bars (t o h l c);  mmp: {i: minute index, v: MM Pressure $bn, e: its 15-min EMA};  fast: 1.5
+     m1    : 1-minute bars (t o h l c; v volume, bg big trades in the minute: for the 'act' pane);
+             mmp: {i: minute index, v: MM Pressure $bn, e: its 15-min EMA};  fast: 1.5
    and one <div class="tchart" data-spec="{...}"> per chart:
      kind 'range' | 'day', from / to (bar indices of the first view), ref (zones formed after it get a dashed border),
      marks [{i, p, s: tu|td|x|X|d|o|star, c, tip, l?, href?}], lines [{pts: [[bar, price]], c, st?, w?, name?}],
-     panes ['speed' | 'wick' | 'opt' | 'mmp'], smarks [{i, p, l}] (speed pane), vlines [bar], bands [[i0, i1, label]],
+     panes ['speed' | 'wick' | 'opt' | 'mmp' | 'act' (day charts)], smarks [{i, p, l}] (speed pane), vlines [bar], bands [[i0, i1, label]],
      opt {name, pts, peak}, nozones. */
 (function () {
   'use strict'
@@ -244,6 +245,11 @@
         o4.marks.push({ s: 'star', c: PAL.purple, i: idx(o.peak[0]), p: o.peak[1], l: `peak ${o.peak[1].toFixed(2)}`, z: 0.9 })
         s.attachPrimitive(o4)
         p.series = [s]; p.optMap = new Map(o.pts.map((q) => [q[0], q[1]]))
+      } else if (kind === 'act') {
+        const s = chart.addSeries(LW.HistogramSeries, { priceLineVisible: false, lastValueVisible: false,
+          priceFormat: { type: 'volume' } }, pi)
+        s.setData(D.m1.t.map((t, i) => ({ time: t, value: D.m1.v[i], color: D.m1.bg[i] ? '#4a5a82' : '#c5cde0' })))
+        p.series = [s]
       } else if (kind === 'mmp') {
         const a = chart.addSeries(LW.LineSeries, { color: PAL.purple, lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
           priceFormat: { type: 'price', precision: 2, minMove: 0.01 } }, pi)
@@ -306,6 +312,9 @@
         } else if (p.kind === 'opt') {
           const v = stepAt(spec.opt.pts, i)
           L.innerHTML = `<b>${spec.opt.name}</b> <span class="tc-k">last print</span> ${f2(v)}`
+        } else if (p.kind === 'act') {
+          L.innerHTML = `<b>NQ volume</b> <span class="tc-k">contracts in the minute</span> ${D.m1.v[i].toLocaleString('en-US')}` +
+            ` <span class="tc-k">big trades (40+)</span> ${D.m1.bg[i]}`
         } else if (p.kind === 'mmp') {
           const j2 = p.mmpAt.get(i)
           L.innerHTML = `<b>MM Pressure</b> <span class="tc-k">SPX 0DTE, $ bn</span> <span style="color:${PAL.purple}">${j2 == null ? '–' : D.mmp.v[j2].toFixed(2)}</span>` +
