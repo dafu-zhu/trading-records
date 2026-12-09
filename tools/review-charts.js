@@ -3,7 +3,7 @@
    The page holds the library, then <script id="review-data" type="application/json"> with
      bars  : NQ 40-tick range bars, arrays by bar: t (chart time: open second, +1 where two open in the same second),
              r / e (real open / close, epoch s), o h l c, sp (speed at the close, pts/s over 10 s), sm (fastest second),
-             up / dn (wick touches in the top / bottom quarter), ru / rd (their 90 % mark over the last 20 bars)
+             up / dn (tick wiggles: new prices above / below the open), ru / rd (their 90 % mark over the last 20 bars)
      zones : [first bar, last bar, low, high, dir (+1 bull, -1 bear), formed at (epoch s)]
      m1    : 1-minute bars (t o h l c);  mmp: {i: minute index, v: MM Pressure $bn, e: its 15-min EMA};  fast: 1.5
    and one <div class="tchart" data-spec="{...}"> per chart:
@@ -300,9 +300,9 @@
           L.innerHTML = `<b>Price speed</b> <span class="tc-k">pts/s, last 10 s</span> ${num(B.sp[i])} <span class="tc-k">fastest second</span> ${num(B.sm[i])}`
         } else if (p.kind === 'wick') {
           const du = B.up[i] > (B.ru[i] ?? 1e9), dd = B.dn[i] > (B.rd[i] ?? 1e9)
-          L.innerHTML = `<b>Wick touches</b> <span class="tc-k">top</span> <span style="color:${PAL.up}">${B.up[i]}${du ? ' ●' : ''}</span>` +
+          L.innerHTML = `<b>Tick wiggles</b> <span class="tc-k">top</span> <span style="color:${PAL.up}">${B.up[i]}${du ? ' ●' : ''}</span>` +
             ` <span class="tc-k">bottom</span> <span style="color:${PAL.down}">${B.dn[i]}${dd ? ' ●' : ''}</span>` +
-            ` <span class="tc-k">90 % of last 20 bars</span> ${B.ru[i] ?? '–'} / ${B.rd[i] ?? '–'}`
+            ` <span class="tc-k">line (90 % of the last 20 bars)</span> ${B.ru[i] ?? '–'} / ${B.rd[i] ?? '–'}`
         } else if (p.kind === 'opt') {
           const v = stepAt(spec.opt.pts, i)
           L.innerHTML = `<b>${spec.opt.name}</b> <span class="tc-k">last print</span> ${f2(v)}`
