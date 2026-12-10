@@ -46,6 +46,7 @@ flowchart LR
 |---|---|---|
 | `days/<day>/` | facts, one-minute NQ bars, trigger journal, round trips | `prepare.py`, from the engine's files mounted read-only and from `data/fills/` |
 | `reviews/<day>/body.html` | the written review of a day | this repository's [`src/`](../src/) |
+| `uploads/<id>/` | files attached in the chat (PDF, images, text; 32 MB each) | `server.py`, from the page's + button |
 | `tradesk/` | tracked source files of Tradesk (`core`, `backend`, `frontend/src`, `docs`, `strategy`) | [`deploy/export.sh`](deploy/export.sh), with `git archive` (no `.env`, no data) |
 
 The round trips come from the Tradesk app container, which the mentor's container cannot reach. So

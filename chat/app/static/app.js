@@ -6,7 +6,8 @@ const IDEAS = ["Review today's trades", 'Which trade today was my best decision?
 let current = null, busy = false, reader = null
 
 async function api(path, opts = {}) {
-  if (opts.body) { opts.method = opts.method || 'POST'; opts.headers = { 'Content-Type': 'application/json' }; opts.body = JSON.stringify(opts.body) }
+  if (opts.raw) delete opts.raw
+  else if (opts.body) { opts.method = opts.method || 'POST'; opts.headers = { 'Content-Type': 'application/json' }; opts.body = JSON.stringify(opts.body) }
   const r = await fetch(path, opts)
   if (r.status === 401) { location = '/login'; throw new Error('signed out') }
   return r
@@ -139,7 +140,11 @@ function renderParts(box, parts, status) {
 const thread = $('thread')
 const near = () => thread.scrollHeight - thread.scrollTop - thread.clientHeight < 120
 const down = () => { thread.scrollTop = thread.scrollHeight }
-function addUser(text) { const u = el('div', 'user'); u.append(el('div', null, text)); thread.append(u) }
+function addUser(text, files) {
+  const u = el('div', 'user')
+  if (files && files.length) { const f = el('div', 'files'); for (const n of files) { const c = el('span', 'file'); c.append(el('span', null, n)); f.append(c) } u.append(f) }
+  if (text) u.append(el('div', null, text)); thread.append(u)
+}
 function addBot(parts, status) { const b = el('div', 'bot'); renderParts(b, parts, status); thread.append(b); return b }
 
 const main = document.querySelector('main')
@@ -176,7 +181,7 @@ async function open(id) {
   if (!r.ok) { location.hash = ''; return }
   const c = await r.json()
   $('title').textContent = c.title; thread.replaceChildren(); main.classList.remove('empty')
-  for (const m of c.messages) m.role === 'user' ? addUser(m.text) : addBot(m.parts)
+  for (const m of c.messages) m.role === 'user' ? addUser(m.text, m.files) : addBot(m.parts)
   down(); loadList()
   if (c.busy) follow(id)
 }
@@ -220,11 +225,13 @@ async function follow(id) {
 
 async function send(text) {
   text = text.trim()
-  if (!text || busy) return
+  const files = attached.filter(f => f.id)
+  if ((!text && !files.length) || busy || attached.some(f => !f.id)) return
+  attached = []; showChips()
   setBusy(true)
   main.classList.remove('empty')
-  addUser(text); down()
-  const r = await api(`/api/chats/${current || 'new'}/messages`, { body: { text, model: choice.model, effort: choice.effort } })
+  addUser(text, files.map(f => f.name)); down()
+  const r = await api(`/api/chats/${current || 'new'}/messages`, { body: { text, files: files.map(f => f.id), model: choice.model, effort: choice.effort } })
   if (!r.ok) { addBot([{ type: 'error', text: (await r.json().catch(() => ({}))).error || 'Could not send.' }]); setBusy(false); return }
   const c = await r.json()
   if (!current) { current = c.id; history.replaceState(null, '', '#' + c.id); $('title').textContent = c.title; loadList() }
@@ -235,6 +242,29 @@ function setBusy(b) {
   busy = b
   const go = $('go'); go.classList.toggle('stop', b); go.setAttribute('aria-label', b ? 'Stop' : 'Send')
 }
+
+// ---- attachments: uploaded at once, sent with the next message
+let attached = []
+function showChips() {
+  const box = $('chips'); box.replaceChildren()
+  for (const f of attached) {
+    const c = el('span', 'file' + (f.id ? '' : ' busy')), x = el('button', null, '×'); x.type = 'button'
+    x.onclick = () => { attached = attached.filter(g => g !== f); showChips() }
+    c.append(el('span', null, f.id ? f.name : f.error || 'Uploading ' + f.name), x); box.append(c)
+  }
+}
+async function attach(list) {
+  for (const file of [...list].slice(0, 5 - attached.length)) {
+    const f = { name: file.name }; attached.push(f); showChips()
+    const r = await api('/api/uploads?name=' + encodeURIComponent(file.name), { method: 'POST', body: file, raw: true })
+    if (r.ok) Object.assign(f, await r.json()); else { f.error = (await r.json().catch(() => ({}))).error || 'Upload failed'; setTimeout(() => { attached = attached.filter(g => g !== f); showChips() }, 4000) }
+    showChips()
+  }
+}
+$('attach').onclick = () => $('file').click()
+$('file').addEventListener('change', e => { attach(e.target.files); e.target.value = '' })
+$('composer').addEventListener('dragover', e => e.preventDefault())
+$('composer').addEventListener('drop', e => { e.preventDefault(); attach(e.dataTransfer.files) })
 
 // ---- composer
 const MODELS = [['claude-fable-5-2', 'Fable 5.2', 'For your toughest challenges'], ['claude-opus-5-5', 'Opus 5.5', 'For complex work and everyday tasks'],

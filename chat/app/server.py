@@ -24,6 +24,8 @@ TRADESK = os.environ.get('MENTOR_TRADESK', os.path.join(DATA, 'tradesk'))  # tra
 SECURE = os.environ.get('MENTOR_INSECURE_COOKIE') != '1'                   # 1 only for a local http test
 TOOLS = 'Read,Grep,Glob'
 MODELS = ('claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5')  # the page's choices
+UPLOADS, MAX_UPLOAD = os.path.join(WORK, 'uploads'), 32 * 1024 * 1024
+FILE_TYPES = ('.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.txt', '.md', '.csv', '.json')
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 PROMPT = open(os.path.join(HERE, 'mentor.md')).read()
 NY = ZoneInfo('America/New_York')
@@ -68,13 +70,14 @@ class Turn:
     def say(self, status):
         self.status = status; self.emit({'t': 'status', 'd': status})
 
-    async def run(self, text, model=None, effort=None):
+    async def run(self, text, model=None, effort=None, files=()):
         chat = self.chat
         try:
             await asyncio.to_thread(prepare.refresh)
             self._links()
             now = dt.datetime.now(NY)
             head = f"[{now:%A %Y-%m-%d %H:%M} ET. Days with data: {', '.join(prepare.days()[-30:]) or 'none yet'}]\n\n"
+            if files: head += 'Files attached to this message (read them with the Read tool):\n' + '\n'.join(files) + '\n\n'
             args = ['claude', '-p', '--output-format', 'stream-json', '--include-partial-messages', '--verbose', '--restricted',
                     '--tools', TOOLS, '--permission-prompts', 'none', '--strict-mcp-config', '--disable-slash-commands',
                     '--system-prompt', PROMPT, '--add-dir', os.path.realpath(REVIEWS), os.path.realpath(TRADESK)]
@@ -188,6 +191,11 @@ async def send(request):
     body = await request.json()
     text = str(body.get('text', '')).strip()
     model, effort = body.get('model'), body.get('effort')
+    files = []
+    for fid in list(body.get('files') or [])[:5]:
+        folder = os.path.join(UPLOADS, fid) if isinstance(fid, str) and ID.match(fid) else ''
+        if os.path.isdir(folder): files += [f'uploads/{fid}/{n}' for n in os.listdir(folder)]
+    if files and not text: text = 'Please read the attached file.'
     if not text or len(text) > 20000: return JSONResponse({'error': 'Empty or too long.'}, 400)
     cid = request.path_params['cid']
     if cid == 'new':
@@ -196,11 +204,29 @@ async def send(request):
         c = load(cid)
         if not c: return JSONResponse({}, 404)
     if c['id'] in running: return JSONResponse({'error': 'Still answering.'}, 409)
-    c['messages'].append({'role': 'user', 'text': text, 't': time.time()})
+    c['messages'].append({'role': 'user', 'text': text, 'files': [os.path.basename(f) for f in files], 't': time.time()})
     save(c)
     turn = running[c['id']] = Turn(c)
-    turn.task = asyncio.create_task(turn.run(text, model if model in MODELS else None, effort if effort in EFFORTS else None))
+    turn.task = asyncio.create_task(turn.run(text, model if model in MODELS else None, effort if effort in EFFORTS else None, files))
     return JSONResponse({'id': c['id'], 'title': c['title']})
+
+
+async def upload(request):
+    """one file, sent as the request body, kept in the work folder for the mentor to read"""
+    name = re.sub(r'[^\w. -]', '_', os.path.basename(request.query_params.get('name', ''))).strip()[-80:]
+    if not name.lower().endswith(FILE_TYPES): return JSONResponse({'error': 'This file type is not supported.'}, 415)
+    fid = uuid.uuid4().hex
+    folder = os.path.join(UPLOADS, fid); os.makedirs(folder)
+    size = 0
+    with open(os.path.join(folder, name), 'wb') as f:
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > MAX_UPLOAD: break
+            f.write(chunk)
+    if size > MAX_UPLOAD or not size:
+        os.remove(os.path.join(folder, name)); os.rmdir(folder)
+        return JSONResponse({'error': 'Larger than 32 MB.' if size else 'Empty file.'}, 413)
+    return JSONResponse({'id': fid, 'name': name})
 
 
 async def stream(request):
@@ -254,7 +280,7 @@ class Gate:
 app = Gate(Starlette(routes=[
     Route('/', page), Route('/login', login_page), Route('/healthz', health),
     Route('/api/login', login, methods=['POST']), Route('/api/logout', logout, methods=['POST']),
-    Route('/api/chats', chats),
+    Route('/api/chats', chats), Route('/api/uploads', upload, methods=['POST']),
     Route('/api/chats/{cid}', chat, methods=['GET', 'DELETE']),
     Route('/api/chats/{cid}/messages', send, methods=['POST']),
     Route('/api/chats/{cid}/stream', stream),

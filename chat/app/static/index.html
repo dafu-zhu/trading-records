@@ -33,11 +33,13 @@
   </header>
   <section id="thread"></section>
   <div id="dock">
-    <h1 id="hello"><svg class="spark" viewBox="0 0 32 32"><path d="M16 3v26M3 16h26M6.8 6.8l18.4 18.4M25.2 6.8L6.8 25.2M11 4l10 24M21 4L11 28M4 11l24 10M4 21l24-10"/></svg>What shall we look at?</h1>
+    <h1 id="hello"><svg class="spark" viewBox="0 0 32 32"><path d="M16 16L16.0 3.4M16 16L21.8 6.4M16 16L26.9 9.2M16 16L27.6 16.4M16 16L26.7 21.9M16 16L22.1 27.5M16 16L16.4 27.4M16 16L9.5 26.9M16 16L5.4 21.4M16 16L3.1 16.5M16 16L6.3 10.2M16 16L10.2 5.1"/></svg>What shall we look at?</h1>
     <form id="composer">
+      <div id="chips"></div>
       <textarea id="input" rows="1" placeholder="Ask about your trades" autofocus></textarea>
       <div class="tools-row">
-        <span></span>
+        <button id="attach" type="button" class="icon" aria-label="Attach a file"><svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></svg></button>
+        <input id="file" type="file" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.md,.csv,.json">
         <button id="go" type="submit" aria-label="Send"><svg viewBox="0 0 20 20"><path d="M10 16V4M4.5 9.5L10 4l5.5 5.5"/></svg></button>
       </div>
     </form>

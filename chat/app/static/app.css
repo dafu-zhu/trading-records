@@ -59,7 +59,7 @@ main.empty #thread { display: none; }
 main.empty #dock { flex: 1; display: flex; flex-direction: column; justify-content: center; padding-bottom: 14vh; }
 main.empty #dock > * { width: 100%; max-width: 660px; }
 main.empty #hello { display: flex; align-items: center; justify-content: center; gap: 12px; font: 400 36px/1.2 var(--serif); letter-spacing: -.02em; margin: 0 auto 26px; }
-.spark { width: 32px; height: 32px; color: var(--accent); stroke-width: 2.4; flex: none; }
+.spark { width: 34px; height: 34px; color: var(--accent); stroke-width: 2.7; flex: none; }
 main.empty #ideas { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px; }
 #ideas button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--soft); font-size: 13px; }
 #ideas button:hover { background: var(--hover); color: var(--ink); }
@@ -87,6 +87,15 @@ main:not(.empty) #menu-pick { top: auto; bottom: calc(100% + 2px); }
 #menu-pick svg { width: 16px; height: 16px; flex: none; color: var(--soft); }
 #menu-pick svg.tick { color: #2f7de1; stroke-width: 1.8; width: 18px; height: 18px; }
 #menu-pick hr { border: 0; border-top: 1px solid var(--line); margin: 6px 10px; }
+#attach { margin-left: -6px; color: var(--ink); }
+#chips { display: flex; flex-wrap: wrap; gap: 6px; }
+#chips:not(:empty) { margin-bottom: 10px; }
+.file { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; padding: 4px 8px 4px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; background: var(--side); }
+.file span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.file button { color: var(--soft); font-size: 15px; line-height: 1; }
+.file.busy { color: var(--soft); }
+.user { flex-direction: column; align-items: flex-end; gap: 6px; }
+.user .files { background: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 #go { width: 32px; height: 32px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); display: inline-flex; align-items: center; justify-content: center; }
 #go svg { width: 18px; height: 18px; stroke-width: 2; }
 #go.stop { background: var(--ink); }
