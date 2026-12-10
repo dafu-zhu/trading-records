@@ -10,21 +10,39 @@
 </head>
 <body>
 <aside id="side">
-  <div class="brand"><span class="mark">✳</span> Mentor</div>
-  <button id="new" class="new">New chat</button>
+  <div class="top">
+    <button id="fold" class="icon" aria-label="Hide sidebar"><svg viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M7.5 3.5v13"/></svg></button>
+    <span class="name">Mentor</span>
+  </div>
+  <div class="nav">
+    <button id="new" class="row on"><svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></svg>New</button>
+    <button id="find" class="row"><svg viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>Search</button>
+    <input id="query" type="search" placeholder="Search chats" hidden>
+  </div>
+  <div class="label">Recents</div>
   <nav id="list"></nav>
-  <button id="out" class="quiet">Sign out</button>
+  <div class="me">
+    <span class="avatar">M</span>
+    <button id="out">Sign out</button>
+  </div>
 </aside>
-<main>
-  <header><button id="menu" class="quiet" aria-label="Chats">☰</button><span id="title"></span></header>
+<main class="empty">
+  <header>
+    <button id="menu" class="icon" aria-label="Show sidebar"><svg viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M7.5 3.5v13"/></svg></button>
+    <span id="title"></span>
+  </header>
   <section id="thread"></section>
-  <form id="composer">
-    <div class="box">
+  <div id="dock">
+    <h1 id="hello"><svg class="spark" viewBox="0 0 32 32"><path d="M16 3v26M3 16h26M6.8 6.8l18.4 18.4M25.2 6.8L6.8 25.2M11 4l10 24M21 4L11 28M4 11l24 10M4 21l24-10"/></svg>What shall we look at?</h1>
+    <form id="composer">
       <textarea id="input" rows="1" placeholder="Ask about your trades" autofocus></textarea>
-      <button id="go" type="submit" aria-label="Send">↑</button>
-    </div>
-    <p class="foot">Reads your trade files and the Tradesk code. Cannot place orders.</p>
-  </form>
+      <div class="tools-row">
+        <span class="hint">Read only</span>
+        <button id="go" type="submit" aria-label="Send"><svg viewBox="0 0 20 20"><path d="M10 16V4M4.5 9.5L10 4l5.5 5.5"/></svg></button>
+      </div>
+    </form>
+    <div id="ideas"></div>
+  </div>
 </main>
 <script src="/static/app.js"></script>
 </body>

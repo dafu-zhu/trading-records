@@ -37,6 +37,8 @@ flowchart LR
    folder, the reviews and the Tradesk source copy.
 4. The server passes the answer to the browser as it is written. The answer is saved even if the browser closes.
 5. A follow-up question resumes the same Claude Code session, so the mentor remembers the chat.
+6. For a chart, the mentor writes a `chart` code block holding the numbers as JSON, and
+   [`app/static/app.js`](app/static/app.js) draws it as a bar or line chart (the format is in `app/mentor.md`).
 
 ### What the mentor can read
 
