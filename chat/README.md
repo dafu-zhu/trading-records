@@ -101,8 +101,11 @@ uv run --with starlette --with uvicorn --with numpy uvicorn app.server:app --por
 
 ## Settings
 
+The page has a model and an effort selector under the input box; the choice is sent with each question and kept in
+the browser. The server accepts only the models and efforts listed in `app/server.py`.
+
 | Variable | Meaning | Default |
 |---|---|---|
-| `MENTOR_MODEL` | model for the answers | the Claude Code default |
-| `MENTOR_EFFORT` | reasoning effort (`low` to `max`) | the Claude Code default |
+| `MENTOR_MODEL` | model when the page sends none | the Claude Code default |
+| `MENTOR_EFFORT` | reasoning effort when the page sends none | the Claude Code default |
 | `MENTOR_INSECURE_COOKIE` | `1` lets the login cookie travel over http; local tests only | off |

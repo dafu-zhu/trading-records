@@ -71,7 +71,9 @@ main.empty #ideas { display: flex; flex-wrap: wrap; gap: 8px; justify-content: c
 main.empty #input { min-height: 48px; }
 #input::placeholder { color: #8f8e87; }
 .tools-row { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
-.hint { font-size: 12.5px; color: var(--soft); }
+.picks { display: flex; gap: 2px; margin-left: -6px; }
+.picks select { font: 13px var(--sans); color: var(--soft); background: none; border: 0; border-radius: 6px; padding: 5px 4px; cursor: pointer; outline: 0; }
+.picks select:hover, .picks select:focus-visible { background: var(--hover); color: var(--ink); }
 #go { width: 32px; height: 32px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); display: inline-flex; align-items: center; justify-content: center; }
 #go svg { width: 18px; height: 18px; stroke-width: 2; }
 #go.stop { background: var(--ink); }

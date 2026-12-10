@@ -224,7 +224,7 @@ async function send(text) {
   setBusy(true)
   main.classList.remove('empty')
   addUser(text); down()
-  const r = await api(`/api/chats/${current || 'new'}/messages`, { body: { text } })
+  const r = await api(`/api/chats/${current || 'new'}/messages`, { body: { text, model: $('model').value, effort: $('effort').value } })
   if (!r.ok) { addBot([{ type: 'error', text: (await r.json().catch(() => ({}))).error || 'Could not send.' }]); setBusy(false); return }
   const c = await r.json()
   if (!current) { current = c.id; history.replaceState(null, '', '#' + c.id); $('title').textContent = c.title; loadList() }
@@ -237,6 +237,11 @@ function setBusy(b) {
 }
 
 // ---- composer
+for (const [id, first] of [['model', 'claude-opus-5-5'], ['effort', 'medium']]) {   // the choice is kept in this browser
+  const pick = $(id), saved = localStorage.getItem('mentor.' + id)
+  pick.value = [...pick.options].some(o => o.value === saved) ? saved : first
+  pick.addEventListener('change', () => localStorage.setItem('mentor.' + id, pick.value))
+}
 const input = $('input')
 const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 240) + 'px' }
 input.addEventListener('input', grow)

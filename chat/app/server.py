@@ -23,6 +23,8 @@ REVIEWS = os.path.join(os.environ.get('MENTOR_REPO', '/repo'), 'src')     # writ
 TRADESK = os.environ.get('MENTOR_TRADESK', os.path.join(DATA, 'tradesk'))  # tracked files of the Tradesk repo, no secrets
 SECURE = os.environ.get('MENTOR_INSECURE_COOKIE') != '1'                   # 1 only for a local http test
 TOOLS = 'Read,Grep,Glob'
+MODELS = ('claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5')  # the page's choices
+EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 PROMPT = open(os.path.join(HERE, 'mentor.md')).read()
 NY = ZoneInfo('America/New_York')
 ID = re.compile(r'^[0-9a-f]{32}$')
@@ -66,7 +68,7 @@ class Turn:
     def say(self, status):
         self.status = status; self.emit({'t': 'status', 'd': status})
 
-    async def run(self, text):
+    async def run(self, text, model=None, effort=None):
         chat = self.chat
         try:
             await asyncio.to_thread(prepare.refresh)
@@ -77,8 +79,8 @@ class Turn:
                     '--tools', TOOLS, '--permission-prompts', 'none', '--strict-mcp-config', '--disable-slash-commands',
                     '--system-prompt', PROMPT, '--add-dir', os.path.realpath(REVIEWS), os.path.realpath(TRADESK)]
             args += ['--resume', chat['session']] if chat.get('started') else ['--session-id', chat['session']]
-            for flag, env in (('--model', 'MENTOR_MODEL'), ('--effort', 'MENTOR_EFFORT')):
-                if os.environ.get(env): args += [flag, os.environ[env]]
+            for flag, value in (('--model', model or os.environ.get('MENTOR_MODEL')), ('--effort', effort or os.environ.get('MENTOR_EFFORT'))):
+                if value: args += [flag, value]
             keep = ('PATH', 'HOME', 'LANG', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN')
             env = {k: os.environ[k] for k in keep if k in os.environ} | {'DISABLE_AUTOUPDATER': '1'}
             self.say('Thinking')
@@ -183,7 +185,9 @@ async def chat(request):
 async def send(request):
     """a message into a chat (cid 'new' starts one); the answer comes over /stream"""
     if not _json(request): return JSONResponse({}, 415)
-    text = str((await request.json()).get('text', '')).strip()
+    body = await request.json()
+    text = str(body.get('text', '')).strip()
+    model, effort = body.get('model'), body.get('effort')
     if not text or len(text) > 20000: return JSONResponse({'error': 'Empty or too long.'}, 400)
     cid = request.path_params['cid']
     if cid == 'new':
@@ -195,7 +199,7 @@ async def send(request):
     c['messages'].append({'role': 'user', 'text': text, 't': time.time()})
     save(c)
     turn = running[c['id']] = Turn(c)
-    turn.task = asyncio.create_task(turn.run(text))
+    turn.task = asyncio.create_task(turn.run(text, model if model in MODELS else None, effort if effort in EFFORTS else None))
     return JSONResponse({'id': c['id'], 'title': c['title']})
 
 
