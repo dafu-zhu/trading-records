@@ -7,7 +7,7 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { display: flex; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); }
+body { display: flex; background: var(--bg); color: var(--ink); font: 16px/1.55 var(--serif); }
 button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
 .mark { color: var(--accent); }
 .brand { font: 600 17px var(--serif); padding: 4px 8px 14px; }
@@ -50,16 +50,16 @@ header { height: 48px; flex: none; display: flex; align-items: center; gap: 8px;
 .bot hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .bot a { color: var(--accent); }
 .bot .table { overflow-x: auto; margin: 0 0 14px; }
-.bot table { border-collapse: collapse; font: 14px/1.4 var(--sans); font-variant-numeric: tabular-nums; }
+.bot table { border-collapse: collapse; font: 14px/1.4 var(--serif); font-variant-numeric: tabular-nums; }
 .bot th, .bot td { padding: 6px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .bot th { font-weight: 600; color: var(--soft); border-bottom-color: #cfcbbd; }
-.tools { font: 13px var(--sans); color: var(--soft); margin-bottom: 12px; }
+.tools { font: 13px var(--serif); color: var(--soft); margin-bottom: 12px; }
 .tools summary { cursor: pointer; list-style: none; display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; }
 .tools summary::-webkit-details-marker { display: none; }
 .tools summary:hover { color: var(--ink); }
 .tools ul { list-style: none; margin: 8px 0 0; padding: 0 0 0 12px; font: 12.5px/1.6 var(--mono); }
-.error { color: var(--bad); font: 14px var(--sans); }
-.status { font: 14px var(--sans); color: var(--soft); display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+.error { color: var(--bad); font: 14px var(--serif); }
+.status { font: 14px var(--serif); color: var(--soft); display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
 .status .mark { display: inline-block; animation: spin 2.4s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .status .mark { animation: none; } #thread { scroll-behavior: auto; } }
@@ -75,7 +75,7 @@ header { height: 48px; flex: none; display: flex; align-items: center; gap: 8px;
 #composer { flex: none; padding: 0 20px 12px; }
 .box { max-width: 740px; margin: 0 auto; display: flex; align-items: flex-end; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 10px 10px 10px 18px; box-shadow: 0 4px 20px rgba(60, 50, 20, .06); }
 .box:focus-within { border-color: #cfcbbd; }
-#input { flex: 1; border: 0; outline: 0; resize: none; background: none; font: 16px/1.5 var(--sans); color: var(--ink); max-height: 220px; padding: 4px 0; }
+#input { flex: 1; border: 0; outline: 0; resize: none; background: none; font: 16px/1.5 var(--serif); color: var(--ink); max-height: 220px; padding: 4px 0; }
 #go { width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-size: 18px; line-height: 1; }
 #go:disabled { opacity: .35; cursor: default; }
 #go.stop { background: var(--ink); font-size: 12px; }
@@ -85,7 +85,7 @@ header { height: 48px; flex: none; display: flex; align-items: center; gap: 8px;
 body.login { align-items: center; justify-content: center; }
 #login { width: 300px; display: flex; flex-direction: column; gap: 10px; }
 .brand.big { font-size: 26px; text-align: center; padding-bottom: 10px; }
-#login input { font: 16px var(--sans); padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); outline: 0; }
+#login input { font: 16px var(--serif); padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); outline: 0; }
 #login input:focus { border-color: var(--accent); }
 #login button { padding: 11px; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-weight: 500; }
 #login .error { min-height: 20px; text-align: center; margin: 0; }
