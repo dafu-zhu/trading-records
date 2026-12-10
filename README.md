@@ -29,6 +29,8 @@ The repository and the site are both public.
 5. Commit to `main`. GitHub Pages publishes it within a minute or two
    (Settings → Pages → Deploy from a branch → `main` / `(root)`).
 
+The review pages are built with [`tools/review`](tools/review/README.md): data from the server, the facts, then the page.
+
 ## Search engines and privacy
 
 The `noindex` tag asks search engines not to list the pages. It does not stop anyone from opening them: anyone with

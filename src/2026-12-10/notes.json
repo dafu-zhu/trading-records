@@ -1,0 +1,304 @@
+{
+ "day": {
+  "from": "09:25:00",
+  "vlines": [
+   "09:55:00",
+   "10:01:00",
+   "10:31:00"
+  ],
+  "key": [
+   [
+    "d",
+    "ink",
+    "A, B: trades you missed"
+   ],
+   [
+    "vl",
+    "ink",
+    "09:55 first order · 10:01 last print above the VAH · 10:31 best P&amp;L"
+   ]
+  ],
+  "marks": [
+   {
+    "t": "09:30:25",
+    "p": 26669.5,
+    "s": "d",
+    "c": "ink",
+    "l": "A",
+    "dx": -10,
+    "href": "#mA",
+    "tip": "◆ A: the open, back inside value at 09:30:25 (click to open)"
+   },
+   {
+    "t": "10:57:10",
+    "p": 26467.875,
+    "s": "d",
+    "c": "ink",
+    "l": "B",
+    "dx": 10,
+    "href": "#mB",
+    "tip": "◆ B: missed short 10:57:10 at 26467.88 (click to open)"
+   }
+  ]
+ },
+ "charts": {
+  "MA": {
+   "from": "09:30:00",
+   "to": "09:43:00",
+   "pad": [
+    6,
+    10
+   ],
+   "key": [
+    [
+     "d",
+     "ink",
+     "09:30:25 back inside value · 09:37:48 at the VAH"
+    ],
+    [
+     "o",
+     "blue",
+     "first top"
+    ]
+   ],
+   "marks": [
+    {
+     "t": "09:30:25",
+     "p": 26669.5,
+     "s": "d",
+     "c": "ink",
+     "l": "back inside value",
+     "tip": "◆ 09:30:25: NQ back above the 12-09 VAL (26669.50)"
+    },
+    {
+     "t": "09:37:48",
+     "p": 26912.0,
+     "s": "d",
+     "c": "ink",
+     "l": "VAH reached",
+     "dx": -10,
+     "tip": "◆ 09:37:48: NQ at the 12-09 VAH (26912.00), +242.50 from the VAL"
+    },
+    {
+     "t": "09:42:31",
+     "p": 27028.75,
+     "s": "o",
+     "c": "blue",
+     "tip": "○ first top 27028.75 at 09:42:31"
+    }
+   ]
+  },
+  "MB": {
+   "from": "10:57:10",
+   "to": "11:00:12",
+   "pad": [
+    36,
+    20
+   ],
+   "key": [
+    [
+     "d",
+     "ink",
+     "entry (zone retest)"
+    ],
+    [
+     "X",
+     "ink",
+     "exit (stop trailed above new bear zones)"
+    ],
+    [
+     "line",
+     "orange",
+     "stop"
+    ]
+   ],
+   "marks": [
+    {
+     "t": "10:57:10",
+     "p": 26467.875,
+     "s": "d",
+     "c": "ink",
+     "l": "entry",
+     "tip": "◆ entry 26467.88 at 10:57:10 (zone retest)"
+    },
+    {
+     "t": "11:00:12",
+     "p": 26365.25,
+     "s": "X",
+     "c": "ink",
+     "tip": "✖ exit 26365.25 at 11:00:12 (+102.63)"
+    }
+   ],
+   "lines": [
+    {
+     "pts": [
+      [
+       "10:57:10",
+       26479.75
+      ],
+      [
+       "10:58:01",
+       26469.5
+      ],
+      [
+       "10:59:00",
+       26403.5
+      ],
+      [
+       "11:00:10",
+       26365.25
+      ]
+     ],
+     "c": "orange",
+     "name": "stop"
+    }
+   ]
+  }
+ },
+ "trades": {
+  "1": {
+   "enter": "Yes.",
+   "why": "Above the 12-09 high (26951.25), 30 above a bull zone formed 5 s earlier (26930.25–26940.50).",
+   "better": null,
+   "exit": "By hand at 27012.75 (+42.50), five seconds after the top: 27030.75 at 09:56:26, 2 points above the 09:42 top. Your take-profit (27041.50) was 10.75 beyond it."
+  },
+  "2": {
+   "enter": "Yes.",
+   "why": "The second look above the 12-09 high had failed: 27030.75 against 27028.75, on 11,660 contracts against 18,003 and 2 big trades against 15. Two bear zones stood above you (26998.25–27012.25, 27021.38–27030.75).",
+   "better": null,
+   "exit": "By hand after 29 s at 26951.50 (+23.75), on the 12-09 high. The last print above that high came one second later; NQ was at 26764.25 by 10:02:51 (+211 from your entry)."
+  },
+  "3": {
+   "enter": "No.",
+   "why": "A long 16.50 above the VAH, 34 s after the last print above the 12-09 high, into a fall of 36.75 in the last minute, with no bull zone under you.",
+   "better": "Skip.",
+   "exit": "Your stop after 19 s (−28.75). The trade was never in profit."
+  },
+  "4": {
+   "enter": "No.",
+   "why": "The same long again, 8.50 above the VAH, 52 s after #3 was stopped.",
+   "better": "Skip.",
+   "exit": "Your stop (−37.25), widened twice in 13 s (26903.25 → 26887.50 → 26883.25): the day's largest loss in points. NQ had gone 15.50 your way at 10:00:00 (26936.00) and was at 26741.75 four minutes later."
+  },
+  "5": {
+   "enter": "Yes, late.",
+   "why": "The VAH was lost, so price was back inside value. You sold 67.25 under the VAH, after −62.00 in the last minute.",
+   "better": {
+    "t": "10:01:19",
+    "p": 26910.5,
+    "text": "The retest of the VAH from below: 26922.75 at 10:01:02, last print above the VAH (26912.00) at 10:01:19, under the bear zones of 10:00. That is 65.75 points better."
+   },
+   "exit": "By hand at 26784.25 (+60.50) after 111 s, your longest hold of the day. Best open profit +81.75 at 10:03:26; NQ reached the VAL area (26657.25) at 10:08:31, +187.50 from your entry."
+  },
+  "6": {
+   "enter": "Yes.",
+   "why": "With the fall, under the POC (26750.00) and under the bear zone 26731.50–26740.75 formed 38 s earlier.",
+   "better": null,
+   "exit": "By hand at 26677.75 (+27.00), 8.25 above the VAL. The low was 26657.25 at 10:08:31 (+47.50), then the VAL held and NQ bounced 98 points. Your take-profit (26622.75) was 34.50 under that low."
+  },
+  "7": {
+   "enter": "Yes, as a bounce.",
+   "why": "The VAL had held (low 26657.25, 12.25 under it) and three bull zones had formed under you in the last 50 s. Against the fall, at a level.",
+   "better": null,
+   "exit": "By hand at 26714.75 (+11.00) after 40 s, with the stop moved above entry. The bounce topped at 26755.75 at 10:10:03 (+52.00), 5.75 above the 12-09 POC. Your take-profit was at 26797.75; a target on the POC fills at +46.25."
+  },
+  "8": {
+   "enter": "Yes, late.",
+   "why": "The POC had rejected the bounce. You sold on the VAL, after −27.75 in the last minute.",
+   "better": null,
+   "exit": "By hand at 26659.00 (+10.75) after 34 s. The low was 26632.75 at 10:10:59 (+37.00); NQ then bounced to 26778.00."
+  },
+  "9": {
+   "enter": "No.",
+   "why": "A long 1.25 under the POC, after +55.25 in the last minute and 116 points off the low: buying into the level that stopped the last bounce.",
+   "better": "Skip.",
+   "exit": "By hand at −6.00. Best open profit +29.25 at 10:13:26 (26778.00, the bounce's top). Your stop (26722.50) was hit 41 s after you left."
+  },
+  "10": {
+   "enter": "Yes, late.",
+   "why": "The second bounce had failed 28 points above the POC (26778.00) and a bear zone had formed on it.",
+   "better": {
+    "t": "10:14:05",
+    "p": 26750.25,
+    "text": "The retest of the bear zone 26750.13–26766.50 at 10:14:05, on the POC, 15 s after the zone formed: 32.50 points better."
+   },
+   "exit": "By hand after 24 s at 26681.50 (+36.25). NQ lost the VAL for the last time six seconds later and was at 26569.75 by 10:18:26. A stop trailed above each new bear zone holds to 10:19:51: 26548.25, +169.50 from your entry."
+  },
+  "11": {
+   "enter": "Late.",
+   "why": "No bear zone above you; −53.75 in the last minute and −206 in five.",
+   "better": "Skip, or wait for a zone.",
+   "exit": "By hand after 22 s (+12.50). The low was 26554.25, six seconds later."
+  },
+  "12": {
+   "enter": "Yes.",
+   "why": "With the fall, 23 under the bear zone 26591.13–26614.75.",
+   "better": null,
+   "exit": "By hand at 26555.75 (+12.50). Best open profit +42.50 at 10:19:38 (26525.75). Your take-profit lines (26488.75, then 26497.75) were 37 and 28 points under that low."
+  },
+  "13": {
+   "enter": "No.",
+   "why": "A long 7.50 under the bear zone 26591.13–26614.75, in the fall, below value.",
+   "better": "Skip.",
+   "exit": "Your stop (−19.00), tightened twice in nine seconds (26554.50 → 26558.75 → 26564.50). The high was 26604.75 (+21.00), inside the bear zone."
+  },
+  "14": {
+   "enter": "Late.",
+   "why": "You sold after −34.00 in the last minute, 24.75 above the low of the fall (26525.75), under a bear zone one second old (26570.00–26580.25).",
+   "better": "Skip.",
+   "exit": "By hand after 17 s (−13.50). That saved 16.50: your stop (26580.50) was passed 13 s later, on the way to 26610.00."
+  },
+  "15": {
+   "enter": "No, though it paid.",
+   "why": "A long in the fall, 32.25 above the bull zone 26450.00–26458.25.",
+   "better": "Skip.",
+   "exit": "By hand after 38 s (+1.00). Best open profit +28.50 at 10:26:13 (26519.00)."
+  },
+  "16": {
+   "enter": "No.",
+   "why": "A long after +23.25 in the last minute; the bounce topped 29 s later at 26547.25, a lower high (26610.00 before it).",
+   "better": "Skip.",
+   "exit": "Your stop (−24.75), tightened twice. Best open profit +26.50."
+  },
+  "17": {
+   "enter": "Yes.",
+   "why": "Fifteen seconds after #16 was stopped you sold the same failure, under three bear zones formed in the last 16 s.",
+   "better": null,
+   "exit": "Your take-profit at 26414.00 (+60.25), 4 points above the low (26410.00 at 10:31:13). You had first set it at 26394.25, which never filled. The best trade of the day."
+  },
+  "18": {
+   "enter": "No.",
+   "why": "A long 32.75 above the low of a 620-point fall, two minutes after that low.",
+   "better": "Skip.",
+   "exit": "Your stop (−23.50), moved five times in a minute. It filled 22 s before the second low (26410.50 at 10:35:12)."
+  },
+  "19": {
+   "enter": "Yes, as a bounce.",
+   "why": "A double bottom (26410.00 at 10:31:13, 26410.50 at 10:35:12), the mirror of #2, and a bull zone 16 s old under you (26440.00–26449.75).",
+   "better": null,
+   "exit": "By hand after 50 s at 26444.50 (−15.00). Your stop (26435.25) was never touched: the low after you left was 26441.00, and NQ rose to 26603.00 by 10:47:28, +143.50 from your entry."
+  },
+  "20": {
+   "enter": "Yes, late.",
+   "why": "The bounce had turned (26603.00 at 10:47:28). You sold 50 points under its top, with no bear zone above you.",
+   "better": null,
+   "exit": "By hand at 26541.50 (+11.25). Best open profit +39.75 at 10:50:18; one second later you moved the stop to 26547.50, 5.25 inside your entry. NQ was back at 26575.50 by 10:53:23, above your first stop (26575.00)."
+  },
+  "21": {
+   "enter": "Late.",
+   "why": "The same short again, 20 s after closing #20 and 16.25 lower, 11 under the bear zone 26547.88–26556.00.",
+   "better": "Skip.",
+   "exit": "By hand after 45 s (−13.50). Your stop (26558.00) was reached 81 s later."
+  },
+  "22": {
+   "enter": "Late.",
+   "why": "The direction was right. You sold after −50.75 in the last minute, 3 points above the 10-minute low.",
+   "better": {
+    "t": "10:54:03",
+    "p": 26557.75,
+    "text": "The retest of the bear zone 26557.75–26567.75 at 10:54:03, under a lower high (26575.50 against 26603.00): 71.25 points better."
+   },
+   "exit": "Your stop at 26513.75, 27.25 away (−26.75). The bounce ended 9 s later at 26523.75; NQ broke the 12-09 low at 10:59:08 and reached 26330.25 at 11:02:31, 156 under your entry."
+  }
+ }
+}
