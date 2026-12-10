@@ -101,7 +101,7 @@ uv run --with starlette --with uvicorn --with numpy uvicorn app.server:app --por
 
 ## Settings
 
-The page has a model and an effort selector under the input box; the choice is sent with each question and kept in
+The page has a model and effort menu under the input box; the choice is sent with each question and kept in
 the browser. The server accepts only the models and efforts listed in `app/server.py`.
 
 | Variable | Meaning | Default |

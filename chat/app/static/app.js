@@ -224,7 +224,7 @@ async function send(text) {
   setBusy(true)
   main.classList.remove('empty')
   addUser(text); down()
-  const r = await api(`/api/chats/${current || 'new'}/messages`, { body: { text, model: $('model').value, effort: $('effort').value } })
+  const r = await api(`/api/chats/${current || 'new'}/messages`, { body: { text, model: choice.model, effort: choice.effort } })
   if (!r.ok) { addBot([{ type: 'error', text: (await r.json().catch(() => ({}))).error || 'Could not send.' }]); setBusy(false); return }
   const c = await r.json()
   if (!current) { current = c.id; history.replaceState(null, '', '#' + c.id); $('title').textContent = c.title; loadList() }
@@ -237,11 +237,36 @@ function setBusy(b) {
 }
 
 // ---- composer
-for (const [id, first] of [['model', 'claude-opus-5-5'], ['effort', 'medium']]) {   // the choice is kept in this browser
-  const pick = $(id), saved = localStorage.getItem('mentor.' + id)
-  pick.value = [...pick.options].some(o => o.value === saved) ? saved : first
-  pick.addEventListener('change', () => localStorage.setItem('mentor.' + id, pick.value))
+const MODELS = [['claude-fable-5-2', 'Fable 5.2', 'For your toughest challenges'], ['claude-opus-5-5', 'Opus 5.5', 'For complex work and everyday tasks'],
+  ['claude-sonnet-5-5', 'Sonnet 5.5', 'Most efficient for simpler tasks'], ['claude-haiku-5-5', 'Haiku 5.5', 'Fastest for quick answers']]
+const EFFORTS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Max']]
+const saved = (key, list, first) => { const v = localStorage.getItem('mentor.' + key); return list.some(x => x[0] === v) ? v : first }
+const choice = { model: saved('model', MODELS, 'claude-opus-5-5'), effort: saved('effort', EFFORTS, 'medium') }   // kept in this browser
+const glyph = (d, cls) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 20 20'); if (cls) s.setAttribute('class', cls); const p = document.createElementNS(s.namespaceURI, 'path'); p.setAttribute('d', d); s.append(p); return s }
+const TICK = 'M4.5 10.5l3.5 3.5 7.5-8', NEXT = 'M8 5l5 5-5 5', BACK = 'M12 5l-5 5 5 5'
+function item(title, note, right, onclick) {
+  const b = el('button'), what = el('span', 'what'); b.type = 'button'; b.setAttribute('role', 'menuitem')
+  what.append(el('b', null, title)); if (note) what.append(el('small', null, note))
+  b.append(what, ...right); b.onclick = onclick; return b
 }
+function showPick(view) {
+  const menu = $('menu-pick'), name = (list, v) => list.find(x => x[0] === v)[1]
+  $('pick-model').textContent = name(MODELS, choice.model); $('pick-effort').textContent = name(EFFORTS, choice.effort)
+  menu.replaceChildren()
+  const set = (key, v) => { choice[key] = v; localStorage.setItem('mentor.' + key, v); showPick('models'); if (key === 'model') openPick(false) }
+  if (view === 'effort') {
+    const back = item('Effort', null, [], () => showPick('models')); back.prepend(glyph(BACK)); menu.append(back, el('hr'))
+    for (const [v, label] of EFFORTS) menu.append(item(label, null, v === choice.effort ? [glyph(TICK, 'tick')] : [], () => set('effort', v)))
+  } else {
+    for (const [v, label, note] of MODELS) menu.append(item(label, note, v === choice.model ? [glyph(TICK, 'tick')] : [], () => set('model', v)))
+    menu.append(el('hr'), item('Effort', null, [el('span', 'side', name(EFFORTS, choice.effort)), glyph(NEXT)], () => showPick('effort')))
+  }
+}
+const openPick = on => { $('menu-pick').hidden = !on; $('pick').setAttribute('aria-expanded', on); if (on) showPick('models') }
+$('pick').onclick = () => openPick($('menu-pick').hidden)
+document.addEventListener('click', e => { if (!e.composedPath().includes($('under'))) openPick(false) })
+document.addEventListener('keydown', e => { if (e.key === 'Escape') openPick(false) })
+showPick('models')
 const input = $('input')
 const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 240) + 'px' }
 input.addEventListener('input', grow)

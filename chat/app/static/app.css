@@ -71,9 +71,22 @@ main.empty #ideas { display: flex; flex-wrap: wrap; gap: 8px; justify-content: c
 main.empty #input { min-height: 48px; }
 #input::placeholder { color: #8f8e87; }
 .tools-row { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
-.picks { display: flex; gap: 2px; margin-left: -6px; }
-.picks select { font: 13px var(--sans); color: var(--soft); background: none; border: 0; border-radius: 6px; padding: 5px 4px; cursor: pointer; outline: 0; }
-.picks select:hover, .picks select:focus-visible { background: var(--hover); color: var(--ink); }
+#under { position: relative; display: flex; justify-content: flex-end; padding: 6px 4px 0; }
+#pick { font-size: 14px; padding: 5px 10px; border-radius: 8px; }
+#pick:hover, #pick[aria-expanded="true"] { background: var(--on); }
+#pick-effort { color: var(--soft); margin-left: 4px; }
+#menu-pick { position: absolute; right: 4px; top: calc(100% + 6px); z-index: 10; width: 306px; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 28px rgba(0, 0, 0, .12); padding: 6px; }
+main:not(.empty) #menu-pick { top: auto; bottom: calc(100% + 2px); }
+#menu-pick[hidden] { display: none; }
+#menu-pick button { display: flex; align-items: center; width: 100%; text-align: left; padding: 6px 10px; border-radius: 8px; gap: 10px; }
+#menu-pick button:hover { background: var(--hover); }
+#menu-pick .what { flex: 1; min-width: 0; }
+#menu-pick .what b { display: block; font-weight: 400; font-size: 14.5px; }
+#menu-pick .what small { display: block; font-size: 13px; color: var(--soft); }
+#menu-pick .side { color: var(--soft); font-size: 13.5px; }
+#menu-pick svg { width: 16px; height: 16px; flex: none; color: var(--soft); }
+#menu-pick svg.tick { color: #2f7de1; stroke-width: 1.8; width: 18px; height: 18px; }
+#menu-pick hr { border: 0; border-top: 1px solid var(--line); margin: 6px 10px; }
 #go { width: 32px; height: 32px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); display: inline-flex; align-items: center; justify-content: center; }
 #go svg { width: 18px; height: 18px; stroke-width: 2; }
 #go.stop { background: var(--ink); }
