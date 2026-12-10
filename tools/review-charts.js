@@ -11,7 +11,8 @@
      kind 'range' | 'day', from / to (bar indices of the first view), ref (zones formed after it get a dashed border),
      marks [{i, p, s: tu|td|x|X|d|o|star, c, tip, l?, href?}], lines [{pts: [[bar, price]], c, st?, w?, name?}],
      panes ['speed' | 'wick' | 'opt' | 'mmp' | 'act' (day charts)], smarks [{i, p, l}] (speed pane), vlines [bar], bands [[i0, i1, label]],
-     opt {name, pts, peak}, nozones. */
+     opt {name, pts, peak}, nozones, nolevels.
+   Optional data `levels`: [{p, c, name, st?, w?}] horizontal price levels with an axis label, drawn on every chart. */
 (function () {
   'use strict'
   const LW = window.LightweightCharts
@@ -184,6 +185,8 @@
     for (const k of spec.marks || []) ov.marks.push({ ...k, i: idx(k.i) })
     for (const v of spec.vlines || []) ov.vlines.push({ i: idx(v) })
     main.attachPrimitive(ov)
+    if (!spec.nolevels) for (const lv of D.levels || []) main.createPriceLine({ price: lv.p, color: lv.c, lineWidth: lv.w || 1,
+      lineStyle: lv.st ?? LW.LineStyle.Dashed, axisLabelVisible: true, title: lv.name })
     const lineSeries = []
     for (const ln of spec.lines || []) {
       const s = chart.addSeries(LW.LineSeries, { color: ln.c, lineWidth: ln.w || 2, lineStyle: ln.st || 0,
