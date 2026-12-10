@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Mentor</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<aside id="side">
+  <div class="brand"><span class="mark">✳</span> Mentor</div>
+  <button id="new" class="new">New chat</button>
+  <nav id="list"></nav>
+  <button id="out" class="quiet">Sign out</button>
+</aside>
+<main>
+  <header><button id="menu" class="quiet" aria-label="Chats">☰</button><span id="title"></span></header>
+  <section id="thread"></section>
+  <form id="composer">
+    <div class="box">
+      <textarea id="input" rows="1" placeholder="Ask about your trades" autofocus></textarea>
+      <button id="go" type="submit" aria-label="Send">↑</button>
+    </div>
+    <p class="foot">Reads your trade files and the Tradesk code. Cannot place orders.</p>
+  </form>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

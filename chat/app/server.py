@@ -1,0 +1,259 @@
+"""The mentor chat's server: a login, stored chats, and turns answered by a headless Claude Code that can only read.
+
+Each turn runs `claude -p` in the work folder (prepare.py) with the Read / Grep / Glob tools and nothing else: no shell,
+no writes, no web, no MCP servers, no settings files. Its stream is passed to the browser as server-sent events; the
+turn finishes and is saved even when the browser goes away.
+
+Run: `uvicorn app.server:app` in chat/ (see ../README.md).
+"""
+import asyncio, datetime as dt, json, os, re, sys, time, uuid
+from zoneinfo import ZoneInfo
+
+from starlette.applications import Starlette
+from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from . import auth, prepare
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA, WORK = prepare.DATA, prepare.WORK
+CHATS = os.path.join(DATA, 'chats')
+REVIEWS = os.path.join(os.environ.get('MENTOR_REPO', '/repo'), 'src')     # written reviews: <day>/body.html
+TRADESK = os.environ.get('MENTOR_TRADESK', os.path.join(DATA, 'tradesk'))  # tracked files of the Tradesk repo, no secrets
+SECURE = os.environ.get('MENTOR_INSECURE_COOKIE') != '1'                   # 1 only for a local http test
+TOOLS = 'Read,Grep,Glob'
+PROMPT = open(os.path.join(HERE, 'mentor.md')).read()
+NY = ZoneInfo('America/New_York')
+ID = re.compile(r'^[0-9a-f]{32}$')
+HEADERS = {'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'", 'X-Content-Type-Options': 'nosniff',
+           'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store'}
+running: dict[str, 'Turn'] = {}
+
+
+# ---- stored chats: one JSON file each
+def _path(cid): return os.path.join(CHATS, cid + '.json')
+
+
+def load(cid):
+    if not ID.match(cid) or not os.path.exists(_path(cid)): return None
+    return json.load(open(_path(cid)))
+
+
+def save(chat):
+    chat['updated'] = time.time()
+    os.makedirs(CHATS, exist_ok=True)
+    with open(_path(chat['id']) + '.tmp', 'w') as f: json.dump(chat, f)
+    os.replace(_path(chat['id']) + '.tmp', _path(chat['id']))
+
+
+# ---- one turn
+class Turn:
+    def __init__(self, chat):
+        self.chat, self.parts, self.subs, self.proc, self.status = chat, [], set(), None, 'Reading the day'
+
+    def emit(self, ev):
+        for q in self.subs: q.put_nowait(ev)
+
+    def text(self, d):
+        if self.parts and self.parts[-1]['type'] == 'text': self.parts[-1]['text'] += d
+        else: self.parts.append({'type': 'text', 'text': d})
+        self.emit({'t': 'text', 'd': d})
+
+    def add(self, part):
+        self.parts.append(part); self.emit({'t': 'part', 'part': part})
+
+    def say(self, status):
+        self.status = status; self.emit({'t': 'status', 'd': status})
+
+    async def run(self, text):
+        chat = self.chat
+        try:
+            await asyncio.to_thread(prepare.refresh)
+            self._links()
+            now = dt.datetime.now(NY)
+            head = f"[{now:%A %Y-%m-%d %H:%M} ET. Days with data: {', '.join(prepare.days()[-30:]) or 'none yet'}]\n\n"
+            args = ['claude', '-p', '--output-format', 'stream-json', '--include-partial-messages', '--verbose', '--restricted',
+                    '--tools', TOOLS, '--permission-prompts', 'none', '--strict-mcp-config', '--disable-slash-commands',
+                    '--system-prompt', PROMPT, '--add-dir', os.path.realpath(REVIEWS), os.path.realpath(TRADESK)]
+            args += ['--resume', chat['session']] if chat.get('started') else ['--session-id', chat['session']]
+            for flag, env in (('--model', 'MENTOR_MODEL'), ('--effort', 'MENTOR_EFFORT')):
+                if os.environ.get(env): args += [flag, os.environ[env]]
+            keep = ('PATH', 'HOME', 'LANG', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN')
+            env = {k: os.environ[k] for k in keep if k in os.environ} | {'DISABLE_AUTOUPDATER': '1'}
+            self.say('Thinking')
+            self.proc = p = await asyncio.create_subprocess_exec(
+                *args, cwd=WORK, env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE, limit=32 * 1024 * 1024)
+            p.stdin.write((head + text).encode()); await p.stdin.drain(); p.stdin.close()
+            err = asyncio.create_task(p.stderr.read())
+            failed = None
+            async for line in p.stdout:
+                try: ev = json.loads(line)
+                except ValueError: continue
+                failed = self._event(ev) or failed
+            code = await p.wait()
+            if failed or (code != 0 and code != -15):
+                self.add({'type': 'error', 'text': failed or (await err).decode(errors='replace')[-400:].strip() or f'the model process ended with code {code}'})
+            elif code == -15:
+                self.add({'type': 'error', 'text': 'Stopped.'})
+        except Exception as e:  # noqa: BLE001 (the browser must always get an end)
+            print('turn', repr(e), file=sys.stderr, flush=True)
+            self.add({'type': 'error', 'text': 'The mentor could not start. Check the server log.'})
+        chat['started'] = True
+        chat['messages'].append({'role': 'assistant', 'parts': self.parts, 't': time.time()})
+        save(chat)
+        running.pop(chat['id'], None)
+        self.emit({'t': 'done'})
+
+    def _event(self, ev):
+        """pass one line of the CLI's stream on; returns an error text when the turn failed"""
+        kind = ev.get('type')
+        if kind == 'stream_event':
+            e = ev['event']
+            if e.get('type') == 'content_block_delta' and e['delta'].get('type') == 'text_delta': self.text(e['delta']['text'])
+            elif e.get('type') == 'content_block_start' and e['content_block'].get('type') == 'thinking': self.say('Thinking')
+        elif kind == 'assistant':
+            for b in ev['message'].get('content', []):
+                if b.get('type') == 'tool_use':
+                    self.add({'type': 'tool', 'name': b['name'], 'label': self._label(b.get('input') or {})})
+                    self.say('Reading')
+        elif kind == 'result' and ev.get('is_error'):
+            return str(ev.get('result') or ev.get('subtype') or 'the turn failed')[:400]
+
+    @staticmethod
+    def _label(inp):
+        rel = lambda p: os.path.relpath(p, WORK) if p and p.startswith(WORK) else (p or '')
+        if inp.get('file_path'): return rel(inp['file_path'])
+        return ' in '.join(x for x in (inp.get('pattern', ''), rel(inp.get('path', ''))) if x)
+
+    @staticmethod
+    def _links():
+        os.makedirs(os.path.join(WORK, 'days'), exist_ok=True)
+        for name, target in (('reviews', REVIEWS), ('tradesk', TRADESK)):
+            link = os.path.join(WORK, name)
+            if os.path.isdir(target) and not os.path.lexists(link): os.symlink(os.path.realpath(target), link)
+
+
+# ---- routes
+def _ip(request):
+    fwd = request.headers.get('x-forwarded-for', '')
+    return fwd.split(',')[-1].strip() if fwd else (request.client.host if request.client else '?')
+
+
+def _json(request):
+    return request.headers.get('content-type', '').startswith('application/json')
+
+
+async def page(request): return FileResponse(os.path.join(HERE, 'static', 'index.html'))
+async def login_page(request): return FileResponse(os.path.join(HERE, 'static', 'login.html'))
+async def health(request): return Response('ok')
+
+
+async def login(request):
+    if not _json(request): return JSONResponse({}, 415)
+    cookie = auth.login(str((await request.json()).get('password', '')), _ip(request))
+    if not cookie: return JSONResponse({'error': 'Wrong password, or too many tries.'}, 401)
+    r = JSONResponse({})
+    r.set_cookie(auth.COOKIE, cookie, max_age=auth.DAYS * 86400, secure=SECURE, httponly=True, samesite='strict')
+    return r
+
+
+async def logout(request):
+    r = JSONResponse({}); r.delete_cookie(auth.COOKIE); return r
+
+
+async def chats(request):
+    out = []
+    for f in os.listdir(CHATS) if os.path.isdir(CHATS) else []:
+        c = load(f[:-5]) if f.endswith('.json') else None
+        if c: out.append({'id': c['id'], 'title': c['title'], 'updated': c['updated'], 'busy': c['id'] in running})
+    return JSONResponse(sorted(out, key=lambda c: -c['updated']))
+
+
+async def chat(request):
+    c = load(request.path_params['cid'])
+    if not c: return JSONResponse({}, 404)
+    if request.method == 'DELETE':
+        if c['id'] in running: return JSONResponse({}, 409)
+        os.remove(_path(c['id'])); return JSONResponse({})
+    return JSONResponse({'id': c['id'], 'title': c['title'], 'messages': c['messages'], 'busy': c['id'] in running})
+
+
+async def send(request):
+    """a message into a chat (cid 'new' starts one); the answer comes over /stream"""
+    if not _json(request): return JSONResponse({}, 415)
+    text = str((await request.json()).get('text', '')).strip()
+    if not text or len(text) > 20000: return JSONResponse({'error': 'Empty or too long.'}, 400)
+    cid = request.path_params['cid']
+    if cid == 'new':
+        c = {'id': uuid.uuid4().hex, 'session': str(uuid.uuid4()), 'title': ' '.join(text.split())[:60], 'messages': []}
+    else:
+        c = load(cid)
+        if not c: return JSONResponse({}, 404)
+    if c['id'] in running: return JSONResponse({'error': 'Still answering.'}, 409)
+    c['messages'].append({'role': 'user', 'text': text, 't': time.time()})
+    save(c)
+    turn = running[c['id']] = Turn(c)
+    turn.task = asyncio.create_task(turn.run(text))
+    return JSONResponse({'id': c['id'], 'title': c['title']})
+
+
+async def stream(request):
+    turn = running.get(request.path_params['cid'])
+
+    async def events():
+        if not turn:
+            yield 'data: {"t":"done"}\n\n'; return
+        q = asyncio.Queue(); turn.subs.add(q)
+        try:
+            yield f"data: {json.dumps({'t': 'snapshot', 'parts': turn.parts, 'status': turn.status})}\n\n"
+            while True:
+                try: ev = await asyncio.wait_for(q.get(), 15)
+                except asyncio.TimeoutError:
+                    yield ': keep\n\n'; continue
+                yield f'data: {json.dumps(ev)}\n\n'
+                if ev['t'] == 'done': return
+        finally:
+            turn.subs.discard(q)
+    return StreamingResponse(events(), media_type='text/event-stream', headers={'X-Accel-Buffering': 'no'})
+
+
+async def stop(request):
+    turn = running.get(request.path_params['cid'])
+    if turn and turn.proc and turn.proc.returncode is None: turn.proc.terminate()
+    return JSONResponse({})
+
+
+OPEN = {'/login', '/api/login', '/healthz', '/static/app.css', '/static/login.js', '/static/icon.svg'}
+
+
+class Gate:
+    """every path but the login needs the session cookie; security headers on every answer"""
+    def __init__(self, app): self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http': return await self.app(scope, receive, send)
+        cookies = dict(h for h in scope['headers'] if h[0] == b'cookie')
+        jar = dict(x.strip().split('=', 1) for x in cookies.get(b'cookie', b'').decode().split(';') if '=' in x)
+        if scope['path'] not in OPEN and not auth.valid(jar.get(auth.COOKIE)):
+            deny = JSONResponse({}, 401) if scope['path'].startswith('/api/') else RedirectResponse('/login', 303)
+            return await deny(scope, receive, send)
+
+        async def headers(message):
+            if message['type'] == 'http.response.start':
+                message['headers'] = list(message.get('headers', [])) + [(k.lower().encode(), v.encode()) for k, v in HEADERS.items()]
+            await send(message)
+        await self.app(scope, receive, headers)
+
+
+app = Gate(Starlette(routes=[
+    Route('/', page), Route('/login', login_page), Route('/healthz', health),
+    Route('/api/login', login, methods=['POST']), Route('/api/logout', logout, methods=['POST']),
+    Route('/api/chats', chats),
+    Route('/api/chats/{cid}', chat, methods=['GET', 'DELETE']),
+    Route('/api/chats/{cid}/messages', send, methods=['POST']),
+    Route('/api/chats/{cid}/stream', stream),
+    Route('/api/chats/{cid}/stop', stop, methods=['POST']),
+    Mount('/static', StaticFiles(directory=os.path.join(HERE, 'static'))),
+]))

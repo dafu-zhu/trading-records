@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DATA = os.environ.get('REVIEW_DATA', os.path.join(ROOT, 'data'))  # one folder per day (fetch.py)
 TRADESK = os.environ.get('TRADESK', os.path.expanduser('~/GitHub/tradesk'))
 sys.path.insert(0, os.path.join(TRADESK, 'research'))
 from lob import deepm  # noqa: E402
@@ -24,7 +25,7 @@ def iso(s): return dt.datetime.fromisoformat(s.replace('Z', '+00:00')).timestamp
 
 class Day:
     def __init__(self, day: str, start=(9, 0)):
-        self.day, self.dir = day, os.path.join(ROOT, 'data', day)
+        self.day, self.dir = day, os.path.join(DATA, day)
         meta = json.load(open(os.path.join(self.dir, 'meta.json')))
         self.prev = meta['prev']
         a = np.concatenate([np.fromfile(os.path.join(self.dir, f), dtype=REC) for f in (meta['prev_file'], meta['day_file'])])

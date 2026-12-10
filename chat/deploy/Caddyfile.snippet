@@ -1,0 +1,20 @@
+# Add to /etc/caddy/Caddyfile on the server, then `sudo systemctl reload caddy`. Needs a DNS A record for the name.
+# Answers stream as text/event-stream: it must not be compressed (Caddy would hold it in the encoder's buffer).
+mentor.dafuzhu.com {
+	encode zstd gzip {
+		match {
+			header Content-Type text/html*
+			header Content-Type text/css*
+			header Content-Type text/javascript*
+			header Content-Type application/json*
+		}
+	}
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		X-Frame-Options "DENY"
+	}
+	reverse_proxy 127.0.0.1:8780 {
+		flush_interval -1
+	}
+}

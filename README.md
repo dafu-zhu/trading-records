@@ -31,6 +31,10 @@ The repository and the site are both public.
 
 The review pages are built with [`tools/review`](tools/review/README.md): data from the server, the facts, then the page.
 
+## Mentor chat
+
+[`chat/`](chat/README.md) is a private chat page about these trades; its code is here, its data and secrets are not.
+
 ## Search engines and privacy
 
 The `noindex` tag asks search engines not to list the pages. It does not stop anyone from opening them: anyone with
