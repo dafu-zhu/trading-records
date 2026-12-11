@@ -1,112 +1,121 @@
-# Mentor chat
+# Mentor chat service
 
-A private chat page where the trader talks with a trading mentor about their own trades. The mentor is Claude, run
-on the trading server with read-only access to the day's trade files, the written reviews and the Tradesk source.
-It cannot place orders, change files or reach the engine's API.
+The service behind Tradesk's Mentor panel: a trading mentor (Claude) that talks with the trader about their own
+trades. It stores the chats, runs a read-only Claude Code for each question, and serves the written records. The
+mentor can read the day's trade files, the records and the Tradesk source; it cannot place orders, change files or
+reach the engine's API.
 
-The code is public (this repository). Access is private: the page sits behind a password, and every secret stays in
-files on the server that are not in git.
+Tradesk is the only client. The container publishes no port: Tradesk's backend reaches it on the private Docker
+network `tradesk-mentor`, after Tradesk's own login check, so the service has no login of its own. The panel, the
+proxy and the trade log handover are described in Tradesk's `docs/mentor.md`.
 
-## Status, 2026-12-10
+The code is public (this repository). Every secret stays in files on the server that are not in git.
 
-Built and tested on a development machine: login, stored chats, streamed answers, follow-up questions, and refusal
-of reads outside the mentor's folders. Not deployed yet. The container image has not been built yet (no Docker on
-the development machine), so the first build happens in step 4 below.
+## Status, 2026-12-11
+
+Moved behind Tradesk and tested locally (the Tradesk panel against a local copy of this service). Not deployed: the
+server still runs the 2026-12-10 version at `mentor.dafuzhu.com`, which this deploy retires.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  B[Browser] -->|HTTPS, password cookie| C[Caddy on the host]
-  C -->|proxies to localhost:8780| S[server.py in the mentor container]
+  T[Tradesk backend] -->|/api/*, network tradesk-mentor| S[server.py in the mentor container]
+  T -->|writes trade logs| F[(tradelog folder, mounted read-only)]
   S -->|starts one process per question| CLI[claude -p with Read, Grep, Glob only]
-  CLI -->|reads| W[work folder: days, reviews, tradesk]
-  X[export.sh on the host, cron] -->|writes fills and source copy| W
-  P[prepare.py] -->|builds a text folder per day| W
+  P[prepare.py] -->|reads trade logs, NQ prints, journal| F
+  P -->|builds a text folder per day| W[work folder: days, records, uploads, tradesk]
+  CLI -->|reads| W
+  X[export.sh on the host, cron] -->|git pull, Tradesk source copy| W
 ```
 
-*The mentor only reads a work folder; a host script and `prepare.py` fill that folder.*
+*The mentor only reads a work folder; Tradesk, a host script and `prepare.py` fill it.*
 
-1. The browser sends a question to [`app/server.py`](app/server.py). The server stores it in the chat's JSON file.
-2. Before each answer, [`app/prepare.py`](app/prepare.py) rebuilds the text folder of every day whose source files
-   changed. A day folder holds `facts.txt` (the output of [`tools/review/facts.py`](../tools/review/facts.py)),
-   `minutes.csv`, `journal.txt` and `trades.json`.
+1. Tradesk passes a question to [`app/server.py`](app/server.py), which stores it in the chat's JSON file. Tradesk
+   has just written the trade logs (`<day>.json`: the round trips) into the folder mounted at `/src/tradelog`.
+2. [`app/prepare.py`](app/prepare.py) rebuilds the folder of every day whose sources changed. A day folder always has
+   `trades.json`, and `journal.txt` when the trigger journal has the day. When the NQ prints of the day and the day
+   before are on the server, it also has `facts.txt` (from [`tools/review/facts.py`](../tools/review/facts.py)) and
+   `minutes.csv`; otherwise `facts.txt` says the prints are missing.
 3. The server starts the Claude Code command-line program for that one question, with the mentor's instructions from
-   [`app/mentor.md`](app/mentor.md). The program gets three tools: read a file, search file contents, find files.
-   It has no shell, no write tool, no web access and no MCP servers, and its file tools are confined to the work
-   folder, the reviews and the Tradesk source copy.
-4. The server passes the answer to the browser as it is written. The answer is saved even if the browser closes.
+   [`app/mentor.md`](app/mentor.md). The program gets three tools: read a file, search file contents, find files. It
+   has no shell, no write tool, no web access and no MCP servers, and its file tools are confined to the folders below.
+4. The answer streams to Tradesk as server-sent events and is saved even if the page closes. Its first part names
+   the trade log it used (day, round trips, P&L).
 5. A follow-up question resumes the same Claude Code session, so the mentor remembers the chat.
-6. For a chart, the mentor writes a `chart` code block holding the numbers as JSON, and
-   [`app/static/app.js`](app/static/app.js) draws it as a bar or line chart (the format is in `app/mentor.md`).
+6. For a chart, the mentor writes a `chart` code block holding the numbers as JSON (format in `app/mentor.md`);
+   Tradesk draws it.
 
 ### What the mentor can read
 
-| Folder in the work folder | Content | Written by |
+| Folder | Content | Written by |
 |---|---|---|
-| `days/<day>/` | facts, one-minute NQ bars, trigger journal, round trips | `prepare.py`, from the engine's files mounted read-only and from `data/fills/` |
-| `reviews/<day>/body.html` | the written review of a day | this repository's [`src/`](../src/) |
-| `uploads/<id>/` | files attached in the chat (PDF, images, text; 32 MB each) | `server.py`, from the page's + button |
+| `days/<day>/` | round trips, journal, and with NQ prints the facts and one-minute bars | `prepare.py` |
+| `records/` | the written records (`pages/` of this repository) | this repository |
+| `reviews/<day>/` | the sources of some records (`src/`) | this repository |
+| `uploads/<id>/` | files attached in the chat (PDF, images, text; 32 MB each) | `server.py` |
 | `tradesk/` | tracked source files of Tradesk (`core`, `backend`, `frontend/src`, `docs`, `strategy`) | [`deploy/export.sh`](deploy/export.sh), with `git archive` (no `.env`, no data) |
 
-The round trips come from the Tradesk app container, which the mentor's container cannot reach. So
-[`deploy/export.sh`](deploy/export.sh) runs on the host every 5 minutes during the session, asks the app for the
-day's round trips with [`tools/review/fills.py`](../tools/review/fills.py) (it only reads), and writes
-`data/fills/<day>.json`. Today's chat therefore lags the engine by up to 5 minutes.
+### The records
+
+[`../records.json`](../records.json) lists the records, newest first: `day`, `title`, `file` (in `pages/`), `trades`,
+`pnl` and a one-line `summary`. `GET /api/records` returns the entries whose file exists, and as `pending` the days
+with trades that have no record. `GET /api/records/<file>` returns the file. `export.sh` pulls this repository every
+5 minutes, so a pushed record shows in Tradesk within that time.
 
 ### Where the secrets are
 
 | Secret | Place on the server | In git |
 |---|---|---|
-| Password | `chat/data/auth.json`, a scrypt hash | no (`data/` is ignored) |
 | Claude login token | `~/.mentor_secrets`, mode 600 | no |
 | Chats | `chat/data/chats/` | no |
-| Day folders, fills, Tradesk source copy | `chat/data/` | no |
+| Day folders, Tradesk source copy | `chat/data/` | no |
 
 The Claude login is the trader's Claude subscription, so the mentor's use counts against that subscription's limits.
 
 ## Deploy
 
-The server is the one that runs Tradesk. Run the steps after the market closes.
+The server is the one that runs Tradesk. Run the steps after the market closes, and deploy Tradesk first: its
+`docker-compose.yml` creates the network `tradesk-mentor`, and its backend writes the trade logs.
 
-1. **Address.** Add a DNS A record for the chat's name pointing at the server. Add
-   [`deploy/Caddyfile.snippet`](deploy/Caddyfile.snippet) to `/etc/caddy/Caddyfile` and reload Caddy.
-2. **Claude login.** On a machine with a browser, run `claude setup-token` and sign in. On the server, write the
+1. **Claude login.** On a machine with a browser, run `claude setup-token` and sign in. On the server, write the
    token into `~/.mentor_secrets` as one line, `CLAUDE_CODE_OAUTH_TOKEN=<token>`, and `chmod 600` the file.
-3. **Code.** Clone this repository to `~/apps/trading-records` on the server. Copy Tradesk's
+2. **Code.** Clone this repository to `~/apps/trading-records` on the server. Copy Tradesk's
    `research/lob/__init__.py` and `research/lob/deepm.py` into `chat/data/lib/research/lob/` (the zone code that
    `tools/review/core.py` imports; it is not in this repository).
-4. **Start.** In `chat/`, run `deploy/install.sh`. It builds and starts the container, installs the cron line for
-   `export.sh` and runs it once.
-5. **Password.** `docker exec -it mentor-chat python -m app.auth set-password`. Until a password is set, every
-   request is refused.
-6. **Earlier days.** `deploy/export.sh 2026-12-09` writes the round trips of a past day. The day's and the previous
-   day's NQ files must still be in the engine's `live/futures/NQ` folder.
+3. **Start.** In `chat/`, run `deploy/install.sh`. It checks the steps above and the network, creates the trade log
+   folder, installs the cron line for `export.sh`, runs it once, and builds and starts the container.
 
 To update: `git pull`, then `deploy/install.sh` again.
 
 ## Run locally
 
-Needs the `claude` program signed in, and one day fetched with [`tools/review/fetch.py`](../tools/review/fetch.py).
-Point the folders at local copies and start the server in `chat/`:
+Needs the `claude` program signed in. Point the folders at local copies and start the server in `chat/`:
 
 ```sh
-export MENTOR_DATA=/tmp/mentor/data MENTOR_NQ=/tmp/mentor/nq MENTOR_JOURNAL=/tmp/mentor/journal \
-       MENTOR_REPO=$PWD/.. TRADESK=~/GitHub/tradesk MENTOR_INSECURE_COOKIE=1
-uv run --with starlette --with uvicorn --with numpy python -m app.auth set-password
-uv run --with starlette --with uvicorn --with numpy uvicorn app.server:app --port 8732
+export MENTOR_DATA=/tmp/mentor/data MENTOR_FILLS=/tmp/mentor/tradelog MENTOR_NQ=/tmp/mentor/nq \
+       MENTOR_JOURNAL=/tmp/mentor/journal MENTOR_REPO=$PWD/.. TRADESK=~/GitHub/tradesk
+uv run --with starlette --with uvicorn --with numpy uvicorn app.server:app --port 8780
 ```
 
-`MENTOR_NQ` holds the `<day>.<contract>.bin` files, `MENTOR_JOURNAL` the `<day>.jsonl` files, and
-`$MENTOR_DATA/fills/<day>.json` the `fills.json` of each fetched day.
+`MENTOR_FILLS` holds the `<day>.json` trade logs (`{"day", "trades"}`, as Tradesk writes them), `MENTOR_NQ` the
+`<day>.<contract>.bin` files and `MENTOR_JOURNAL` the `<day>.jsonl` files. Then run Tradesk's backend with
+`TSK_MENTOR_URL=http://127.0.0.1:8780`.
 
 ## Settings
 
-The page has a model and effort menu under the input box; the choice is sent with each question and kept in
-the browser. The server accepts only the models and efforts listed in `app/server.py`.
+Tradesk's panel sends a model and an effort with each question; the server accepts only those listed in
+`app/server.py` (`MODELS`, `EFFORTS`).
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `MENTOR_MODEL` | model when the page sends none | the Claude Code default |
-| `MENTOR_EFFORT` | reasoning effort when the page sends none | the Claude Code default |
-| `MENTOR_INSECURE_COOKIE` | `1` lets the login cookie travel over http; local tests only | off |
+| `MENTOR_MODEL` | model when none is sent | the Claude Code default |
+| `MENTOR_EFFORT` | reasoning effort when none is sent | the Claude Code default |
+| `MENTOR_FILLS` | folder of the trade logs | `/src/tradelog` |
+
+## Change log
+
+- 2026-12-11: moved behind Tradesk (Mentor panel). Removed: the service's own page, password login and Caddy address
+  (`mentor.dafuzhu.com`), and `export.sh` fetching the round trips (Tradesk writes them before every question).
+  Added: the records list (`records.json`, `/api/records`).
+- 2026-12-10: first version, its own page at `mentor.dafuzhu.com` behind a password.

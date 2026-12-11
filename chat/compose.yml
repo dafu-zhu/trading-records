@@ -1,14 +1,12 @@
-# On the server: `docker compose up -d --build` in chat/. Only Caddy (on the host) is public; the chat listens on
-# localhost. Everything the container gets from the trading engine is mounted read-only, and it is not on Tradesk's
-# Docker network, so it cannot reach the engine's API.
+# On the server: `deploy/install.sh` in chat/. The mentor publishes no port: Tradesk's backend reaches it on the private
+# Docker network `tradesk-mentor` (Tradesk's docker-compose.yml creates it) and passes the page's /api/mentor/* here
+# after Tradesk's own login check. Everything the container gets from the trading engine is mounted read-only.
 services:
   mentor:
     build: .
     image: mentor-chat:latest
     container_name: mentor-chat
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:8780:8780"
     environment:
       CLAUDE_CONFIG_DIR: /data/claude        # the CLI's sessions (a chat resumes its own)
       TRADESK: /data/lib                     # research/lob/deepm.py for tools/review/core.py (deploy/install.sh)
@@ -17,11 +15,18 @@ services:
     env_file:
       - ${HOME}/.mentor_secrets              # CLAUDE_CODE_OAUTH_TOKEN=... from `claude setup-token`; mode 600
     volumes:
-      - ./data:/data                         # password hash, chats, day folders, fills, the Tradesk source copy
-      - ..:/repo:ro                          # this repository: tools/review and the written reviews (src/)
+      - ./data:/data                         # chats, day folders, uploads, the Tradesk source copy
+      - ..:/repo:ro                          # this repository: tools/review, review sources (src/), records (pages/)
       - ${TRADESK_DATA:-${HOME}/apps/tradesk/data}/cache/live/futures/NQ:/src/nq:ro
       - ${TRADESK_DATA:-${HOME}/apps/tradesk/data}/cache/trigger/journal:/src/journal:ro
+      - ${TRADESK_DATA:-${HOME}/apps/tradesk/data}/cache/mentor/tradelog:/src/tradelog:ro   # round trips, written by Tradesk
+    networks: [tradesk]
     mem_limit: 1500m
     memswap_limit: 1500m
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+
+networks:
+  tradesk:
+    name: tradesk-mentor
+    external: true

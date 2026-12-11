@@ -1,8 +1,10 @@
-"""The mentor chat's server: a login, stored chats, and turns answered by a headless Claude Code that can only read.
+"""The mentor's server: stored chats, turns answered by a headless Claude Code that can only read, and the list of
+written records. Tradesk's page is its only client: Tradesk checks the login and passes /api/mentor/* here over a
+private Docker network (this server publishes no port), so this server has no login of its own.
 
 Each turn runs `claude -p` in the work folder (prepare.py) with the Read / Grep / Glob tools and nothing else: no shell,
-no writes, no web, no MCP servers, no settings files. Its stream is passed to the browser as server-sent events; the
-turn finishes and is saved even when the browser goes away.
+no writes, no web, no MCP servers, no settings files. Its stream is passed on as server-sent events; the turn finishes
+and is saved even when the page goes away.
 
 Run: `uvicorn app.server:app` in chat/ (see ../README.md).
 """
@@ -10,18 +12,19 @@ import asyncio, datetime as dt, json, os, re, sys, time, uuid
 from zoneinfo import ZoneInfo
 
 from starlette.applications import Starlette
-from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
-from starlette.routing import Mount, Route
-from starlette.staticfiles import StaticFiles
+from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from starlette.routing import Route
 
-from . import auth, prepare
+from . import prepare
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA, WORK = prepare.DATA, prepare.WORK
 CHATS = os.path.join(DATA, 'chats')
-REVIEWS = os.path.join(os.environ.get('MENTOR_REPO', '/repo'), 'src')     # written reviews: <day>/body.html
+REPO = os.environ.get('MENTOR_REPO', '/repo')                             # the trading-records repository
+REVIEWS = os.path.join(REPO, 'src')                                       # review sources: <day>/body.html, notes
+RECORDS = os.path.join(REPO, 'pages')                                     # the written records (PDF; older ones HTML)
+RECORD_FILE = re.compile(r'^trade-review-\d{4}-\d{2}-\d{2}\.(pdf|html)$')
 TRADESK = os.environ.get('MENTOR_TRADESK', os.path.join(DATA, 'tradesk'))  # tracked files of the Tradesk repo, no secrets
-SECURE = os.environ.get('MENTOR_INSECURE_COOKIE') != '1'                   # 1 only for a local http test
 TOOLS = 'Read,Grep,Glob'
 MODELS = ('claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5')  # the page's choices
 UPLOADS, MAX_UPLOAD = os.path.join(WORK, 'uploads'), 32 * 1024 * 1024
@@ -30,8 +33,7 @@ EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 PROMPT = open(os.path.join(HERE, 'mentor.md')).read()
 NY = ZoneInfo('America/New_York')
 ID = re.compile(r'^[0-9a-f]{32}$')
-HEADERS = {'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'", 'X-Content-Type-Options': 'nosniff',
-           'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store'}
+HEADERS = {'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store'}
 running: dict[str, 'Turn'] = {}
 
 
@@ -75,12 +77,14 @@ class Turn:
         try:
             await asyncio.to_thread(prepare.refresh)
             self._links()
+            last = prepare.summary(prepare.days()[-1]) if prepare.days() else None
+            if last: self.add({'type': 'log', **last})  # the newest trade log Tradesk handed over for this question
             now = dt.datetime.now(NY)
             head = f"[{now:%A %Y-%m-%d %H:%M} ET. Days with data: {', '.join(prepare.days()[-30:]) or 'none yet'}]\n\n"
             if files: head += 'Files attached to this message (read them with the Read tool):\n' + '\n'.join(files) + '\n\n'
             args = ['claude', '-p', '--output-format', 'stream-json', '--include-partial-messages', '--verbose', '--restricted',
                     '--tools', TOOLS, '--permission-prompts', 'none', '--strict-mcp-config', '--disable-slash-commands',
-                    '--system-prompt', PROMPT, '--add-dir', os.path.realpath(REVIEWS), os.path.realpath(TRADESK)]
+                    '--system-prompt', PROMPT, '--add-dir', os.path.realpath(REVIEWS), os.path.realpath(RECORDS), os.path.realpath(TRADESK)]
             args += ['--resume', chat['session']] if chat.get('started') else ['--session-id', chat['session']]
             for flag, value in (('--model', model or os.environ.get('MENTOR_MODEL')), ('--effort', effort or os.environ.get('MENTOR_EFFORT'))):
                 if value: args += [flag, value]
@@ -135,37 +139,17 @@ class Turn:
     @staticmethod
     def _links():
         os.makedirs(os.path.join(WORK, 'days'), exist_ok=True)
-        for name, target in (('reviews', REVIEWS), ('tradesk', TRADESK)):
+        for name, target in (('reviews', REVIEWS), ('records', RECORDS), ('tradesk', TRADESK)):
             link = os.path.join(WORK, name)
             if os.path.isdir(target) and not os.path.lexists(link): os.symlink(os.path.realpath(target), link)
 
 
 # ---- routes
-def _ip(request):
-    fwd = request.headers.get('x-forwarded-for', '')
-    return fwd.split(',')[-1].strip() if fwd else (request.client.host if request.client else '?')
-
-
 def _json(request):
     return request.headers.get('content-type', '').startswith('application/json')
 
 
-async def page(request): return FileResponse(os.path.join(HERE, 'static', 'index.html'))
-async def login_page(request): return FileResponse(os.path.join(HERE, 'static', 'login.html'))
 async def health(request): return Response('ok')
-
-
-async def login(request):
-    if not _json(request): return JSONResponse({}, 415)
-    cookie = auth.login(str((await request.json()).get('password', '')), _ip(request))
-    if not cookie: return JSONResponse({'error': 'Wrong password, or too many tries.'}, 401)
-    r = JSONResponse({})
-    r.set_cookie(auth.COOKIE, cookie, max_age=auth.DAYS * 86400, secure=SECURE, httponly=True, samesite='strict')
-    return r
-
-
-async def logout(request):
-    r = JSONResponse({}); r.delete_cookie(auth.COOKIE); return r
 
 
 async def chats(request):
@@ -255,20 +239,30 @@ async def stop(request):
     return JSONResponse({})
 
 
-OPEN = {'/login', '/api/login', '/healthz', '/static/app.css', '/static/login.js', '/static/icon.svg'}
+async def records(request):
+    """the written records, newest first (records.json in the repository), and the traded days without one yet"""
+    try: listed = json.load(open(os.path.join(REPO, 'records.json')))
+    except (OSError, ValueError): listed = []
+    out = [r for r in listed if isinstance(r, dict) and RECORD_FILE.match(str(r.get('file', '')))
+           and os.path.exists(os.path.join(RECORDS, r['file']))]
+    have = {r.get('day') for r in out}
+    pending = [x for x in map(prepare.summary, prepare.days()) if x and x['day'] not in have]
+    return JSONResponse({'records': sorted(out, key=lambda r: r.get('day', ''), reverse=True),
+                         'pending': sorted(pending, key=lambda r: r['day'], reverse=True)})
 
 
-class Gate:
-    """every path but the login needs the session cookie; security headers on every answer"""
+async def record(request):
+    name = request.path_params['name']
+    if not RECORD_FILE.match(name) or not os.path.exists(os.path.join(RECORDS, name)): return JSONResponse({}, 404)
+    return FileResponse(os.path.join(RECORDS, name))
+
+
+class Headers:
+    """the same security headers on every answer"""
     def __init__(self, app): self.app = app
 
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http': return await self.app(scope, receive, send)
-        cookies = dict(h for h in scope['headers'] if h[0] == b'cookie')
-        jar = dict(x.strip().split('=', 1) for x in cookies.get(b'cookie', b'').decode().split(';') if '=' in x)
-        if scope['path'] not in OPEN and not auth.valid(jar.get(auth.COOKIE)):
-            deny = JSONResponse({}, 401) if scope['path'].startswith('/api/') else RedirectResponse('/login', 303)
-            return await deny(scope, receive, send)
 
         async def headers(message):
             if message['type'] == 'http.response.start':
@@ -277,13 +271,12 @@ class Gate:
         await self.app(scope, receive, headers)
 
 
-app = Gate(Starlette(routes=[
-    Route('/', page), Route('/login', login_page), Route('/healthz', health),
-    Route('/api/login', login, methods=['POST']), Route('/api/logout', logout, methods=['POST']),
+app = Headers(Starlette(routes=[
+    Route('/healthz', health),
     Route('/api/chats', chats), Route('/api/uploads', upload, methods=['POST']),
     Route('/api/chats/{cid}', chat, methods=['GET', 'DELETE']),
     Route('/api/chats/{cid}/messages', send, methods=['POST']),
     Route('/api/chats/{cid}/stream', stream),
     Route('/api/chats/{cid}/stop', stop, methods=['POST']),
-    Mount('/static', StaticFiles(directory=os.path.join(HERE, 'static'))),
+    Route('/api/records', records), Route('/api/records/{name}', record),
 ]))
