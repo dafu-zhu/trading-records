@@ -47,8 +47,8 @@ def load(cid):
     return json.load(open(_path(cid)))
 
 
-def save(chat):
-    chat['updated'] = time.time()
+def save(chat, touch=True):
+    if touch: chat['updated'] = time.time()  # a rename keeps the chat's place in the list
     os.makedirs(CHATS, exist_ok=True)
     with open(_path(chat['id']) + '.tmp', 'w') as f: json.dump(chat, f)
     os.replace(_path(chat['id']) + '.tmp', _path(chat['id']))
@@ -161,12 +161,54 @@ def _json(request):
 async def health(request): return Response('ok')
 
 
+def _texts(c):
+    """(who, text) of every message: the trader's words and the mentor's written parts"""
+    for m in c['messages']:
+        if m.get('role') == 'user': yield 'you', m.get('text') or ''
+        else: yield 'mentor', ''.join(p.get('text', '') for p in m.get('parts') or [] if p.get('type') == 'text')
+
+
+def _snippet(text, i, n, width=70):
+    a, b = max(0, i - width), min(len(text), i + n + width)
+    return ('…' if a else '') + ' '.join(text[a:b].split()) + ('…' if b < len(text) else '')
+
+
 async def chats(request):
+    """every chat, newest first: title, time, size, the first question; with ?q= only the chats whose title or text
+    holds q (case ignored), each with the first match in context"""
+    q = (request.query_params.get('q') or '').strip().lower()[:200]
     out = []
     for f in os.listdir(CHATS) if os.path.isdir(CHATS) else []:
         c = load(f[:-5]) if f.endswith('.json') else None
-        if c: out.append({'id': c['id'], 'title': c['title'], 'updated': c['updated'], 'busy': c['id'] in running})
+        if not c: continue
+        texts = list(_texts(c))
+        first = next((t for who, t in texts if who == 'you'), '')
+        item = {'id': c['id'], 'title': c['title'], 'updated': c['updated'], 'busy': c['id'] in running,
+                'messages': len(c['messages']), 'preview': ' '.join(first.split())[:160]}
+        if q:
+            hit = None
+            if q in c['title'].lower(): hit = {'who': 'title', 'text': c['title']}
+            for who, t in texts:
+                if hit: break
+                i = t.lower().find(q)
+                if i >= 0: hit = {'who': who, 'text': _snippet(t, i, len(q))}
+            if not hit: continue
+            item['match'] = hit
+        out.append(item)
     return JSONResponse(sorted(out, key=lambda c: -c['updated']))
+
+
+async def rename(request):
+    c = load(request.path_params['cid'])
+    if not c: return JSONResponse({}, 404)
+    try: body = await request.json() if _json(request) else {}
+    except ValueError: body = {}
+    title = ' '.join(str(body.get('title') or '').split())[:120] if isinstance(body, dict) else ''
+    if not title: return JSONResponse({'error': 'empty title'}, 400)
+    if c['id'] in running: return JSONResponse({}, 409)
+    c['title'] = title
+    save(c, touch=False)
+    return JSONResponse({'id': c['id'], 'title': title})
 
 
 async def chat(request):
@@ -287,5 +329,6 @@ app = Headers(Starlette(routes=[
     Route('/api/chats/{cid}/messages', send, methods=['POST']),
     Route('/api/chats/{cid}/stream', stream),
     Route('/api/chats/{cid}/stop', stop, methods=['POST']),
+    Route('/api/chats/{cid}/title', rename, methods=['POST']),
     Route('/api/records', records), Route('/api/records/{name}', record),
 ]))

@@ -98,8 +98,7 @@ def main(day):
     tools = os.path.join(ROOT, 'tools')
     data = dict(bars=D.bars, zones=D.zones, m1=D.m1, fast=1.5, levels=levels)
     page = (open(os.path.join(tools, 'review', 'head.html')).read().replace('{{DAY}}', day) + body
-            + '\n<footer>Charts: <a href="https://www.tradingview.com/lightweight-charts/" style="color:inherit">TradingView Lightweight Charts™</a></footer>\n'
-            + '<script>' + open(os.path.join(tools, 'lightweight-charts.js')).read() + '</script>\n<script id="review-data" type="application/json">'
+            + '\n<script>' + open(os.path.join(tools, 'lightweight-charts.js')).read() + '</script>\n<script id="review-data" type="application/json">'
             + json.dumps(data, separators=(',', ':')).replace('</', '<\\/') + '</script>\n<script>' + open(os.path.join(tools, 'review-charts.js')).read() + '</script>\n</body></html>\n')
     out = os.path.join(ROOT, 'pages', f'trade-review-{day}.html')
     open(out, 'w').write(page); print(out, len(page))
