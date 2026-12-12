@@ -112,9 +112,13 @@ Tradesk's panel sends a model and an effort with each question; the server accep
 | `MENTOR_MODEL` | model when none is sent | the Claude Code default |
 | `MENTOR_EFFORT` | reasoning effort when none is sent | the Claude Code default |
 | `MENTOR_FILLS` | folder of the trade logs | `/src/tradelog` |
+| `MENTOR_SHARED` | Tradesk's `cache/mentor` folder: `review/` (report cards, thoughts) and `library/` (books), linked into the work folder | `/src/mentor` |
 
 ## Change log
 
+- 2026-12-11 evening: Tradesk's Review page. The mentor also reads `review/` (report cards, thoughts) and `library/`
+  (books) from Tradesk's `cache/mentor` folder, mounted read-only; its instructions add the daily review routine, the
+  trap rule and the blocks `trade-chart`, `ev`, `report-card`.
 - 2026-12-11: moved behind Tradesk (Mentor panel). Removed: the service's own page, password login and Caddy address
   (`mentor.dafuzhu.com`), and `export.sh` fetching the round trips (Tradesk writes them before every question).
   Added: the records list (`records.json`, `/api/records`).

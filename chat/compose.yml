@@ -20,6 +20,7 @@ services:
       - ${TRADESK_DATA:-${HOME}/apps/tradesk/data}/cache/live/futures/NQ:/src/nq:ro
       - ${TRADESK_DATA:-${HOME}/apps/tradesk/data}/cache/trigger/journal:/src/journal:ro
       - ${TRADESK_DATA:-${HOME}/apps/tradesk/data}/cache/mentor/tradelog:/src/tradelog:ro   # round trips, written by Tradesk
+      - ${TRADESK_DATA:-${HOME}/apps/tradesk/data}/cache/mentor:/src/mentor:ro   # Tradesk's review/ (report cards, thoughts) and library/ (books)
     networks: [tradesk]
     mem_limit: 1500m
     memswap_limit: 1500m

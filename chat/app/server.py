@@ -25,6 +25,7 @@ REVIEWS = os.path.join(REPO, 'src')                                       # revi
 RECORDS = os.path.join(REPO, 'pages')                                     # the written records (PDF; older ones HTML)
 RECORD_FILE = re.compile(r'^trade-review-\d{4}-\d{2}-\d{2}\.(pdf|html)$')
 TRADESK = os.environ.get('MENTOR_TRADESK', os.path.join(DATA, 'tradesk'))  # tracked files of the Tradesk repo, no secrets
+SHARED = os.environ.get('MENTOR_SHARED', '/src/mentor')                  # Tradesk's review/ (cards, thoughts) and library/
 TOOLS = 'Read,Grep,Glob'
 MODELS = ('claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5')  # the page's choices
 UPLOADS, MAX_UPLOAD = os.path.join(WORK, 'uploads'), 32 * 1024 * 1024
@@ -84,7 +85,7 @@ class Turn:
             if files: head += 'Files attached to this message (read them with the Read tool):\n' + '\n'.join(files) + '\n\n'
             args = ['claude', '-p', '--output-format', 'stream-json', '--include-partial-messages', '--verbose', '--restricted',
                     '--tools', TOOLS, '--permission-prompts', 'none', '--strict-mcp-config', '--disable-slash-commands',
-                    '--system-prompt', PROMPT, '--add-dir', os.path.realpath(REVIEWS), os.path.realpath(RECORDS), os.path.realpath(TRADESK)]
+                    '--system-prompt', PROMPT, '--add-dir', os.path.realpath(REVIEWS), os.path.realpath(RECORDS), os.path.realpath(TRADESK), os.path.realpath(SHARED)]
             args += ['--resume', chat['session']] if chat.get('started') else ['--session-id', chat['session']]
             for flag, value in (('--model', model or os.environ.get('MENTOR_MODEL')), ('--effort', effort or os.environ.get('MENTOR_EFFORT'))):
                 if value: args += [flag, value]
@@ -139,7 +140,8 @@ class Turn:
     @staticmethod
     def _links():
         os.makedirs(os.path.join(WORK, 'days'), exist_ok=True)
-        for name, target in (('reviews', REVIEWS), ('records', RECORDS), ('tradesk', TRADESK)):
+        for name, target in (('reviews', REVIEWS), ('records', RECORDS), ('tradesk', TRADESK),
+                             ('review', os.path.join(SHARED, 'review')), ('library', os.path.join(SHARED, 'library'))):
             link = os.path.join(WORK, name)
             if os.path.isdir(target) and not os.path.lexists(link): os.symlink(os.path.realpath(target), link)
 
