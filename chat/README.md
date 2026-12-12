@@ -1,67 +1,104 @@
 # Mentor chat service
 
-The service behind Tradesk's Mentor panel: a trading mentor (Claude) that talks with the trader about their own
-trades. It stores the chats, runs a read-only Claude Code for each question, and serves the written records. The
-mentor can read the day's trade files, the records and the Tradesk source; it cannot place orders, change files or
-reach the engine's API.
+The service behind Tradesk's Review page: a trading mentor (Claude) that reviews the trader's own trades with them.
+It stores the chats, runs a Claude Code process for each question, and keeps the day reviews with their versions.
+
+The mentor reads the day's trade files, the earlier records, the books and the Tradesk source. It writes only one
+folder, the **review store** (day reviews, report cards, the trap list, trade notes), and every change it makes is a
+git commit that can be restored. It has no internet: the day's market news comes from a separate **news reader**
+that has the internet and none of the trader's data. That split is the gate that keeps the trader's data off the web.
+The mentor cannot place orders or reach the engine's API.
 
 Tradesk is the only client. The container publishes no port: Tradesk's backend reaches it on the private Docker
-network `tradesk-mentor`, after Tradesk's own login check, so the service has no login of its own. The panel, the
+network `tradesk-mentor`, after Tradesk's own login check, so the service has no login of its own. The page, the
 proxy and the trade log handover are described in Tradesk's `docs/mentor.md`.
 
-The code is public (this repository). Every secret stays in files on the server that are not in git.
+The code is public (this repository). Every secret, chat and review stays in files on the server that are not in git.
 
-## Status, 2026-12-11
+## Status, 2026-12-12
 
-Moved behind Tradesk and tested locally (the Tradesk panel against a local copy of this service). Not deployed: the
-server still runs the 2026-12-10 version at `mentor.dafuzhu.com`, which this deploy retires.
+The review store, the gate and the review versions are built and tested locally (a review, a wrap-up, a trap and a
+card edit, refused writes, a restore, a news brief). Not deployed yet: the server runs the 2026-12-11 evening version.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  T[Tradesk backend] -->|/api/*, network tradesk-mentor| S[server.py in the mentor container]
-  T -->|writes trade logs| F[(tradelog folder, mounted read-only)]
-  S -->|starts one process per question| CLI[claude -p with Read, Grep, Glob only]
-  P[prepare.py] -->|reads trade logs, NQ prints, journal| F
-  P -->|builds a text folder per day| W[work folder: days, records, uploads, tradesk]
-  CLI -->|reads| W
-  X[export.sh on the host, cron] -->|git pull, Tradesk source copy| W
+  T[Tradesk backend] -->|/api/*, network tradesk-mentor| S[server.py]
+  T -->|writes trade logs, report cards, thoughts| R[(review store + trade logs)]
+  S -->|one process per question| M[mentor: claude -p, Read Grep Glob Edit Write]
+  S -->|one process per day, the date only| N[news reader: claude -p, WebSearch WebFetch]
+  N -->|its answer, written by server.py| B[news/day.md]
+  M -->|reads| W[work folder: days, news, records, uploads, tradesk, library]
+  M -->|writes only| R
+  S -->|commits after each answer| G[(review.git, outside the store)]
 ```
 
-*The mentor only reads a work folder; Tradesk, a host script and `prepare.py` fill it.*
+*The mentor reads everything and writes only the review store; the news reader sees only a date and the web.*
 
-1. Tradesk passes a question to [`app/server.py`](app/server.py), which stores it in the chat's JSON file. Tradesk
-   has just written the trade logs (`<day>.json`: the round trips) into the folder mounted at `/src/tradelog`.
+1. Tradesk passes a question to [`app/server.py`](app/server.py), which stores it in the chat's JSON file. Tradesk has
+   just written the trade logs (`<day>.json`: the round trips) into the folder mounted at `/src/tradelog`.
 2. [`app/prepare.py`](app/prepare.py) rebuilds the folder of every day whose sources changed. A day folder always has
    `trades.json`, and `journal.txt` when the trigger journal has the day. When the NQ prints of the day and the day
    before are on the server, it also has `facts.txt` (from [`tools/review/facts.py`](../tools/review/facts.py)) and
    `minutes.csv`; otherwise `facts.txt` says the prints are missing.
-3. The server starts the Claude Code command-line program for that one question, with the mentor's instructions from
-   [`app/mentor.md`](app/mentor.md). The program gets three tools: read a file, search file contents, find files. It
-   has no shell, no write tool, no web access and no MCP servers, and its file tools are confined to the folders below.
-4. The answer streams to Tradesk as server-sent events and is saved even if the page closes. Its first part names
-   the trade log it used (day, round trips, P&L).
-5. A follow-up question resumes the same Claude Code session, so the mentor remembers the chat.
-6. For a chart, the mentor writes a `chart` code block holding the numbers as JSON (format in `app/mentor.md`);
-   Tradesk draws it.
+3. The server commits what the trader saved in Tradesk since the last commit (author "Tradesk"). If the newest traded
+   day has no news brief yet, it runs the news reader first (the page shows "Reading the news").
+4. The server starts the mentor for that one question, with its instructions from [`app/mentor.md`](app/mentor.md).
+   It may write only inside the review store (a permission rule), never the trader's thoughts (a deny rule).
+5. The answer streams to Tradesk as server-sent events and is saved even if the page closes. Its first part names the
+   trade log it used. When the answer changed the review store, the server commits it (author "Mentor", subject = the
+   question) and the answer's last part lists the changed files; the page then reloads the cards and the trap list.
+6. A follow-up question resumes the same Claude Code session, so the mentor remembers the chat.
+
+### The gate
+
+| Process | Tools | Can open | Input |
+|---|---|---|---|
+| mentor | Read, Grep, Glob, Edit, Write | the work folder, the review store, the library, the Tradesk source | the trader's question |
+| news reader ([`app/news.py`](app/news.py)) | WebSearch, WebFetch | nothing: an empty working folder, its own empty CLI config | `Date: YYYY-MM-DD`, checked, plus [`app/news.md`](app/news.md) |
+
+Both run with `--restricted` (no shell or code tools, file tools confined to the given folders), no MCP servers and no
+settings files. Web text reaches the mentor only as the brief, which its instructions treat as data. The worst a
+hostile page can do is mislead the mentor's writing, which is versioned and restorable.
+
+The news reader writes today's brief after 16:10 ET, fills in traded days without one every 10 minutes, and retries a
+failed day after 6 hours. Briefs are in `data/work/news/` (not in the review store).
+
+### The review store
+
+Tradesk's `cache/mentor/review/`, mounted read-write at `/src/mentor/review`. Its history is a git repository in
+`cache/mentor/review.git`, mounted at `/srv/review.git`, outside every folder the mentor can open, so it cannot plant
+a hook or a config that git would run. Git also runs with hooks off ([`app/store.py`](app/store.py)).
+
+| File | Content | Written by |
+|---|---|---|
+| `records/<day>.md` | the day review: one per day, written at the wrap-up, edited any time | mentor |
+| `trades/<day>.json` | a note per discussed trade (pattern, verdict, lesson), to find similar trades later | mentor |
+| `cards.json` | the report cards | trader (Tradesk), mentor when asked |
+| `traps.json` | the traps a card can name | mentor ([`deploy/install.sh`](deploy/install.sh) writes the first list) |
+| `thoughts/<day>.json` | the thoughts written while trading | trader only |
+
+### Records and versions
+
+- `GET /api/records`: the day reviews of the review store (`file` = `<day>.md`, private), the older published
+  records of [`../records.json`](../records.json) (HTML in `pages/`), and as `pending` the traded days without either.
+- `GET /api/records/<file>`: a record's file; for a day review its Markdown, with `?v=<commit>` its text at that version.
+- `GET /api/records/<day>.md/versions`: the commits that changed it, newest first.
+- `POST /api/records/<day>.md/restore` `{"sha"}`: writes that version back as a new commit, so nothing is lost.
 
 ### What the mentor can read
 
 | Folder | Content | Written by |
 |---|---|---|
 | `days/<day>/` | round trips, journal, and with NQ prints the facts and one-minute bars | `prepare.py` |
-| `records/` | the written records (`pages/` of this repository) | this repository |
-| `reviews/<day>/` | the sources of some records (`src/`) | this repository |
+| `news/<day>.md` | the day's market news brief | the news reader |
+| `review/` | the review store (above) | trader, mentor |
+| `records/` | the older published records (`pages/` of this repository) | this repository |
+| `reviews/<day>/` | the sources of some of them (`src/`) | this repository |
 | `uploads/<id>/` | files attached in the chat (PDF, images, text; 32 MB each) | `server.py` |
+| `library/` | the trader's books (PDF) | the trader, on the server |
 | `tradesk/` | tracked source files of Tradesk (`core`, `backend`, `frontend/src`, `docs`, `strategy`) | [`deploy/export.sh`](deploy/export.sh), with `git archive` (no `.env`, no data) |
-
-### The records
-
-[`../records.json`](../records.json) lists the records, newest first: `day`, `title`, `file` (in `pages/`), `trades`,
-`pnl` and a one-line `summary`. `GET /api/records` returns the entries whose file exists, and as `pending` the days
-with trades that have no record. `GET /api/records/<file>` returns the file. `export.sh` pulls this repository every
-5 minutes, so a pushed record shows in Tradesk within that time.
 
 ### Where the secrets are
 
@@ -69,9 +106,11 @@ with trades that have no record. `GET /api/records/<file>` returns the file. `ex
 |---|---|---|
 | Claude login token | `~/.mentor_secrets`, mode 600 | no |
 | Chats | `chat/data/chats/` | no |
-| Day folders, Tradesk source copy | `chat/data/` | no |
+| Day folders, news briefs, Tradesk source copy | `chat/data/` | no |
+| Review store and its history | Tradesk's `data/cache/mentor/review/` and `review.git/` | no |
 
-The Claude login is the trader's Claude subscription, so the mentor's use counts against that subscription's limits.
+The Claude login is the trader's Claude subscription, so the mentor's and the news reader's use counts against that
+subscription's limits.
 
 ## Deploy
 
@@ -84,7 +123,8 @@ The server is the one that runs Tradesk. Run the steps after the market closes, 
    `research/lob/__init__.py` and `research/lob/deepm.py` into `chat/data/lib/research/lob/` (the zone code that
    `tools/review/core.py` imports; it is not in this repository).
 3. **Start.** In `chat/`, run `deploy/install.sh`. It checks the steps above and the network, creates the trade log
-   folder, installs the cron line for `export.sh`, runs it once, and builds and starts the container.
+   folder, the review store's folders and its first trap list, installs the cron line for `export.sh`, runs it once,
+   and builds and starts the container. The server makes the store's git history on its first start.
 
 To update: `git pull`, then `deploy/install.sh` again.
 
@@ -94,31 +134,42 @@ Needs the `claude` program signed in. Point the folders at local copies and star
 
 ```sh
 export MENTOR_DATA=/tmp/mentor/data MENTOR_FILLS=/tmp/mentor/tradelog MENTOR_NQ=/tmp/mentor/nq \
-       MENTOR_JOURNAL=/tmp/mentor/journal MENTOR_REPO=$PWD/.. TRADESK=~/GitHub/tradesk
+       MENTOR_JOURNAL=/tmp/mentor/journal MENTOR_REPO=$PWD/.. MENTOR_TRADESK=~/GitHub/tradesk \
+       MENTOR_STORE=/tmp/mentor/review MENTOR_STORE_GIT=/tmp/mentor/review.git MENTOR_NEWS_CLI=~/.claude
 uv run --with starlette --with uvicorn --with numpy uvicorn app.server:app --port 8780
 ```
 
 `MENTOR_FILLS` holds the `<day>.json` trade logs (`{"day", "trades"}`, as Tradesk writes them), `MENTOR_NQ` the
-`<day>.<contract>.bin` files and `MENTOR_JOURNAL` the `<day>.jsonl` files. Then run Tradesk's backend with
-`TSK_MENTOR_URL=http://127.0.0.1:8780`.
+`<day>.<contract>.bin` files and `MENTOR_JOURNAL` the `<day>.jsonl` files. `MENTOR_NEWS_CLI=~/.claude` lets the news
+reader use the local sign-in (on the server it uses the token). Then run Tradesk's backend with
+`TSK_MENTOR_URL=http://127.0.0.1:8780` and `TSK_REVIEW_DIR` set to the same review store.
 
 ## Settings
 
-Tradesk's panel sends a model and an effort with each question; the server accepts only those listed in
+Tradesk's page sends a model and an effort with each question; the server accepts only those listed in
 `app/server.py` (`MODELS`, `EFFORTS`).
 
 | Variable | Meaning | Default |
 |---|---|---|
 | `MENTOR_MODEL` | model when none is sent | the Claude Code default |
 | `MENTOR_EFFORT` | reasoning effort when none is sent | the Claude Code default |
+| `MENTOR_NEWS_MODEL` | the news reader's model | `claude-sonnet-5-5` |
 | `MENTOR_FILLS` | folder of the trade logs | `/src/tradelog` |
-| `MENTOR_SHARED` | Tradesk's `cache/mentor` folder: `review/` (report cards, thoughts) and `library/` (books), linked into the work folder | `/src/mentor` |
+| `MENTOR_SHARED` | Tradesk's `cache/mentor` folder; its `library/` (books) is linked into the work folder | `/src/mentor` |
+| `MENTOR_STORE` | the review store | `/src/mentor/review` |
+| `MENTOR_STORE_GIT` | the review store's git history | `/srv/review.git` |
+| `MENTOR_NEWS_CLI` | the news reader's CLI config folder | `data/newsdesk-cli` |
 
 ## Change log
 
+- 2026-12-12: the review store, the gate and versions (user 2026-12-11 night). The fixed daily review routine is gone:
+  the mentor gathers the context (the constraint in force, the market from the news and earlier days, similar past
+  trades), reviews trade by trade, and at "wrap up" writes the day review and trade notes; it fills cards and edits
+  the trap list when asked. New day reviews stay private in Tradesk; the published records of Dec 7–10 stay as they
+  are. Replaced: the read-only mentor (Read, Grep, Glob) and the read-only `review/` mount.
 - 2026-12-11 evening: Tradesk's Review page. The mentor also reads `review/` (report cards, thoughts) and `library/`
-  (books) from Tradesk's `cache/mentor` folder, mounted read-only; its instructions add the daily review routine, the
-  trap rule and the blocks `trade-chart`, `ev`, `report-card`.
+  (books) from Tradesk's `cache/mentor` folder; its instructions add the trap rule and the blocks `trade-chart`, `ev`,
+  `report-card`.
 - 2026-12-11: moved behind Tradesk (Mentor panel). Removed: the service's own page, password login and Caddy address
   (`mentor.dafuzhu.com`), and `export.sh` fetching the round trips (Tradesk writes them before every question).
   Added: the records list (`records.json`, `/api/records`).

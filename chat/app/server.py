@@ -1,21 +1,24 @@
-"""The mentor's server: stored chats, turns answered by a headless Claude Code that can only read, and the list of
-written records. Tradesk's page is its only client: Tradesk checks the login and passes /api/mentor/* here over a
-private Docker network (this server publishes no port), so this server has no login of its own.
+"""The mentor's server: stored chats, turns answered by a headless Claude Code, the day reviews and their versions.
+Tradesk's page is its only client: Tradesk checks the login and passes /api/mentor/* here over a private Docker network
+(this server publishes no port), so this server has no login of its own.
 
-Each turn runs `claude -p` in the work folder (prepare.py) with the Read / Grep / Glob tools and nothing else: no shell,
-no writes, no web, no MCP servers, no settings files. Its stream is passed on as server-sent events; the turn finishes
-and is saved even when the page goes away.
+Each turn runs `claude -p` in the work folder (prepare.py) with Read / Grep / Glob / Edit / Write and nothing else: no
+shell, no internet, no MCP servers, no settings files. It reads the trader's files and writes only the review store
+(store.py: day reviews, report cards, traps, trade notes); every change is committed. The day's market news comes from
+the news reader (news.py), which has the internet and nothing of the trader's: the gate. A turn's stream is passed on
+as server-sent events; the turn finishes and is saved even when the page goes away.
 
 Run: `uvicorn app.server:app` in chat/ (see ../README.md).
 """
-import asyncio, datetime as dt, json, os, re, sys, time, uuid
+import asyncio, contextlib, datetime as dt, json, os, re, sys, time, uuid
 from zoneinfo import ZoneInfo
 
 from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import prepare
+from . import news, prepare
+from .store import STORE, store
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA, WORK = prepare.DATA, prepare.WORK
@@ -24,9 +27,10 @@ REPO = os.environ.get('MENTOR_REPO', '/repo')                             # the 
 REVIEWS = os.path.join(REPO, 'src')                                       # review sources: <day>/body.html, notes
 RECORDS = os.path.join(REPO, 'pages')                                     # the written records (PDF; older ones HTML)
 RECORD_FILE = re.compile(r'^trade-review-\d{4}-\d{2}-\d{2}\.(pdf|html)$')
+REVIEW_FILE = re.compile(r'^\d{4}-\d{2}-\d{2}\.md$')  # a day review in the store (records/<day>.md)
 TRADESK = os.environ.get('MENTOR_TRADESK', os.path.join(DATA, 'tradesk'))  # tracked files of the Tradesk repo, no secrets
-SHARED = os.environ.get('MENTOR_SHARED', '/src/mentor')                  # Tradesk's review/ (cards, thoughts) and library/
-TOOLS = 'Read,Grep,Glob'
+SHARED = os.environ.get('MENTOR_SHARED', '/src/mentor')                  # Tradesk's library/ (books); review/ is STORE
+TOOLS = 'Read,Grep,Glob,Edit,Write'  # no web tool, ever: the news comes through news.py (the gate)
 MODELS = ('claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5')  # the page's choices
 UPLOADS, MAX_UPLOAD = os.path.join(WORK, 'uploads'), 32 * 1024 * 1024
 FILE_TYPES = ('.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.txt', '.md', '.csv', '.json')
@@ -77,15 +81,23 @@ class Turn:
         chat = self.chat
         try:
             await asyncio.to_thread(prepare.refresh)
+            await asyncio.to_thread(store.commit, 'Saved in Tradesk', 'Tradesk')  # the trader's own saves, as their own commit
             self._links()
             last = prepare.summary(prepare.days()[-1]) if prepare.days() else None
             if last: self.add({'type': 'log', **last})  # the newest trade log Tradesk handed over for this question
+            if last and not news.have(last['day']):
+                self.say('Reading the news')
+                await news.ensure(last['day'])
             now = dt.datetime.now(NY)
-            head = f"[{now:%A %Y-%m-%d %H:%M} ET. Days with data: {', '.join(prepare.days()[-30:]) or 'none yet'}. {_real_paths()}]\n\n"
+            briefs = sorted(f[:-3] for f in os.listdir(news.NEWS) if f.endswith('.md')) if os.path.isdir(news.NEWS) else []
+            head = (f"[{now:%A %Y-%m-%d %H:%M} ET. Days with data: {', '.join(prepare.days()[-30:]) or 'none yet'}. "
+                    f"News briefs (news/<day>.md): {', '.join(briefs[-10:]) or 'none yet'}. {_real_paths()}]\n\n")
             if files: head += 'Files attached to this message (read them with the Read tool):\n' + '\n'.join(files) + '\n\n'
             args = ['claude', '-p', '--output-format', 'stream-json', '--include-partial-messages', '--verbose', '--restricted',
-                    '--tools', TOOLS, '--permission-prompts', 'none', '--strict-mcp-config', '--disable-slash-commands',
-                    '--system-prompt', PROMPT, '--add-dir', os.path.realpath(REVIEWS), os.path.realpath(RECORDS), os.path.realpath(TRADESK), os.path.realpath(SHARED)]
+                    '--tools', TOOLS, '--allowedTools', f'Edit(/{os.path.realpath(STORE)}/**)',  # writes: the review store only,
+                    '--disallowedTools', f'Edit(/{os.path.realpath(STORE)}/thoughts/**)',            # never the trader's thoughts
+                    '--permission-prompts', 'none', '--strict-mcp-config', '--disable-slash-commands', '--system-prompt', PROMPT,
+                    '--add-dir', *[os.path.realpath(d) for d in (REVIEWS, RECORDS, TRADESK, STORE, os.path.join(SHARED, 'library')) if os.path.isdir(d)]]
             args += ['--resume', chat['session']] if chat.get('started') else ['--session-id', chat['session']]
             for flag, value in (('--model', model or os.environ.get('MENTOR_MODEL')), ('--effort', effort or os.environ.get('MENTOR_EFFORT'))):
                 if value: args += [flag, value]
@@ -110,6 +122,13 @@ class Turn:
         except Exception as e:  # noqa: BLE001 (the browser must always get an end)
             print('turn', repr(e), file=sys.stderr, flush=True)
             self.add({'type': 'error', 'text': 'The mentor could not start. Check the server log.'})
+        try:
+            q = ' '.join(text.split())
+            sha = await asyncio.to_thread(store.commit, q[:100] + ('…' if len(q) > 100 else ''), 'Mentor', f"Chat: {chat['title']}\n\n{q[:2000]}")
+            if sha:  # what the turn wrote; the page reloads the cards, traps and records
+                self.add({'type': 'saved', 'files': await asyncio.to_thread(store.changed, sha)})
+        except Exception as e:  # noqa: BLE001
+            print('commit', repr(e), file=sys.stderr, flush=True)
         chat['started'] = True
         chat['messages'].append({'role': 'assistant', 'parts': self.parts, 't': time.time()})
         save(chat)
@@ -126,14 +145,16 @@ class Turn:
         elif kind == 'assistant':
             for b in ev['message'].get('content', []):
                 if b.get('type') == 'tool_use':
-                    self.add({'type': 'tool', 'name': b['name'], 'label': self._label(b.get('input') or {})})
+                    label = self._label(b.get('input') or {})
+                    self.add({'type': 'tool', 'name': b['name'], 'label': f'✎ {label}' if b['name'] in ('Edit', 'Write') else label})
                     self.say('Reading')
         elif kind == 'result' and ev.get('is_error'):
             return str(ev.get('result') or ev.get('subtype') or 'the turn failed')[:400]
 
     @staticmethod
     def _label(inp):
-        rel = lambda p: os.path.relpath(p, WORK) if p and p.startswith(WORK) else (p or '')
+        st = os.path.realpath(STORE)
+        rel = lambda p: ('review/' + os.path.relpath(p, st)) if p and p.startswith(st + '/') else os.path.relpath(p, WORK) if p and p.startswith(WORK) else (p or '')
         if inp.get('file_path'): return rel(inp['file_path'])
         return ' in '.join(x for x in (inp.get('pattern', ''), rel(inp.get('path', ''))) if x)
 
@@ -141,14 +162,14 @@ class Turn:
     def _links():
         os.makedirs(os.path.join(WORK, 'days'), exist_ok=True)
         for name, target in (('reviews', REVIEWS), ('records', RECORDS), ('tradesk', TRADESK),
-                             ('review', os.path.join(SHARED, 'review')), ('library', os.path.join(SHARED, 'library'))):
+                             ('review', STORE), ('library', os.path.join(SHARED, 'library'))):
             link = os.path.join(WORK, name)
             if os.path.isdir(target) and not os.path.lexists(link): os.symlink(os.path.realpath(target), link)
 
 
 def _real_paths():
     """the linked folders' real paths, for Glob (it does not follow links)"""
-    pairs = (('records', RECORDS), ('reviews', REVIEWS), ('review', os.path.join(SHARED, 'review')),
+    pairs = (('records', RECORDS), ('reviews', REVIEWS), ('review', STORE),
              ('library', os.path.join(SHARED, 'library')), ('tradesk', TRADESK))
     return 'Glob paths: ' + ', '.join(f'{n}/ = {os.path.realpath(t)}' for n, t in pairs if os.path.isdir(t))
 
@@ -291,21 +312,49 @@ async def stop(request):
 
 
 async def records(request):
-    """the written records, newest first (records.json in the repository), and the traded days without one yet"""
+    """the day reviews (the store's records/<day>.md, private) and the older published records (records.json in the
+    repository), newest first, and the traded days without either"""
     try: listed = json.load(open(os.path.join(REPO, 'records.json')))
     except (OSError, ValueError): listed = []
     out = [r for r in listed if isinstance(r, dict) and RECORD_FILE.match(str(r.get('file', '')))
            and os.path.exists(os.path.join(RECORDS, r['file']))]
+    for r in await asyncio.to_thread(store.records):
+        s = prepare.summary(r['day']) or {}
+        out.append(r | {'file': r['day'] + '.md', 'trades': s.get('trades', 0), 'pnl': s.get('pnl', 0)})
     have = {r.get('day') for r in out}
     pending = [x for x in map(prepare.summary, prepare.days()) if x and x['day'] not in have]
-    return JSONResponse({'records': sorted(out, key=lambda r: r.get('day', ''), reverse=True),
+    return JSONResponse({'records': sorted(out, key=lambda r: (r.get('day', ''), r['file'].endswith('.md')), reverse=True),
                          'pending': sorted(pending, key=lambda r: r['day'], reverse=True)})
 
 
 async def record(request):
+    """a record's file; a day review's text, or with ?v=<commit> its text at that version"""
     name = request.path_params['name']
+    if REVIEW_FILE.match(name):
+        text = await asyncio.to_thread(store.record, name[:-3], request.query_params.get('v'))
+        if text is None: return JSONResponse({}, 404)
+        return Response(text, media_type='text/markdown; charset=utf-8')
     if not RECORD_FILE.match(name) or not os.path.exists(os.path.join(RECORDS, name)): return JSONResponse({}, 404)
     return FileResponse(os.path.join(RECORDS, name))
+
+
+async def versions(request):
+    """a day review's versions, newest first"""
+    name = request.path_params['name']
+    if not REVIEW_FILE.match(name): return JSONResponse({}, 404)
+    return JSONResponse(await asyncio.to_thread(store.versions, name[:-3]))
+
+
+async def restore(request):
+    """a day review back to one of its versions, kept as a new version"""
+    name = request.path_params['name']
+    try: body = await request.json() if _json(request) else {}
+    except ValueError: body = {}
+    sha = str(body.get('sha') or '') if isinstance(body, dict) else ''
+    if not REVIEW_FILE.match(name) or not sha: return JSONResponse({}, 400)
+    if await asyncio.to_thread(store.record, name[:-3], sha) is None: return JSONResponse({}, 404)
+    await asyncio.to_thread(store.restore, name[:-3], sha)
+    return JSONResponse({'versions': await asyncio.to_thread(store.versions, name[:-3])})
 
 
 class Headers:
@@ -322,7 +371,15 @@ class Headers:
         await self.app(scope, receive, headers)
 
 
-app = Headers(Starlette(routes=[
+@contextlib.asynccontextmanager
+async def lifespan(_app):
+    await asyncio.to_thread(store.ensure)
+    task = asyncio.create_task(news.loop())
+    yield
+    task.cancel()
+
+
+app = Headers(Starlette(lifespan=lifespan, routes=[
     Route('/healthz', health),
     Route('/api/chats', chats), Route('/api/uploads', upload, methods=['POST']),
     Route('/api/chats/{cid}', chat, methods=['GET', 'DELETE']),
@@ -331,4 +388,5 @@ app = Headers(Starlette(routes=[
     Route('/api/chats/{cid}/stop', stop, methods=['POST']),
     Route('/api/chats/{cid}/title', rename, methods=['POST']),
     Route('/api/records', records), Route('/api/records/{name}', record),
+    Route('/api/records/{name}/versions', versions), Route('/api/records/{name}/restore', restore, methods=['POST']),
 ]))

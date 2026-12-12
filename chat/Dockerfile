@@ -1,6 +1,6 @@
 # The mentor chat: the server (app/) plus the Claude Code CLI it drives. Built from chat/.
 FROM python:3.12-slim
-RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates ripgrep \
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates ripgrep git \
     && rm -rf /var/lib/apt/lists/* && pip install --no-cache-dir starlette uvicorn numpy \
     && useradd -m -u 1000 mentor
 USER mentor

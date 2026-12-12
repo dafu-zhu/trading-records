@@ -11,6 +11,10 @@ The repository and the site are both public.
 
 ## Add a record
 
+From 2026-12-12 the day reviews are written with the mentor in Tradesk and stay private there
+([`chat/`](chat/README.md), the review store); this site keeps the records published before. The steps below
+publish a record here by hand.
+
 1. Write the review in `src/YYYY-MM-DD/body.html` and build it with
    [`tools/review/page.py`](tools/review/page.py), which writes `pages/trade-review-YYYY-MM-DD.html`
    ([`tools/review`](tools/review/README.md)).

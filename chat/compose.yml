@@ -1,6 +1,7 @@
 # On the server: `deploy/install.sh` in chat/. The mentor publishes no port: Tradesk's backend reaches it on the private
 # Docker network `tradesk-mentor` (Tradesk's docker-compose.yml creates it) and passes the page's /api/mentor/* here
-# after Tradesk's own login check. Everything the container gets from the trading engine is mounted read-only.
+# after Tradesk's own login check. Everything the container gets from the trading engine is mounted read-only, except
+# the review store (day reviews, report cards, traps, trade notes) and its git history.
 services:
   mentor:
     build: .
@@ -20,7 +21,9 @@ services:
       - ${TRADESK_DATA:-${HOME}/apps/tradesk/data}/cache/live/futures/NQ:/src/nq:ro
       - ${TRADESK_DATA:-${HOME}/apps/tradesk/data}/cache/trigger/journal:/src/journal:ro
       - ${TRADESK_DATA:-${HOME}/apps/tradesk/data}/cache/mentor/tradelog:/src/tradelog:ro   # round trips, written by Tradesk
-      - ${TRADESK_DATA:-${HOME}/apps/tradesk/data}/cache/mentor:/src/mentor:ro   # Tradesk's review/ (report cards, thoughts) and library/ (books)
+      - ${TRADESK_DATA:-${HOME}/apps/tradesk/data}/cache/mentor:/src/mentor:ro   # Tradesk's library/ (books) and, below, review/
+      - ${TRADESK_DATA:-${HOME}/apps/tradesk/data}/cache/mentor/review:/src/mentor/review   # the review store: the ONE folder the mentor writes
+      - ${TRADESK_DATA:-${HOME}/apps/tradesk/data}/cache/mentor/review.git:/srv/review.git  # its history, outside every folder the agent can open
     networks: [tradesk]
     mem_limit: 1500m
     memswap_limit: 1500m
