@@ -81,7 +81,7 @@ class Turn:
             last = prepare.summary(prepare.days()[-1]) if prepare.days() else None
             if last: self.add({'type': 'log', **last})  # the newest trade log Tradesk handed over for this question
             now = dt.datetime.now(NY)
-            head = f"[{now:%A %Y-%m-%d %H:%M} ET. Days with data: {', '.join(prepare.days()[-30:]) or 'none yet'}]\n\n"
+            head = f"[{now:%A %Y-%m-%d %H:%M} ET. Days with data: {', '.join(prepare.days()[-30:]) or 'none yet'}. {_real_paths()}]\n\n"
             if files: head += 'Files attached to this message (read them with the Read tool):\n' + '\n'.join(files) + '\n\n'
             args = ['claude', '-p', '--output-format', 'stream-json', '--include-partial-messages', '--verbose', '--restricted',
                     '--tools', TOOLS, '--permission-prompts', 'none', '--strict-mcp-config', '--disable-slash-commands',
@@ -144,6 +144,13 @@ class Turn:
                              ('review', os.path.join(SHARED, 'review')), ('library', os.path.join(SHARED, 'library'))):
             link = os.path.join(WORK, name)
             if os.path.isdir(target) and not os.path.lexists(link): os.symlink(os.path.realpath(target), link)
+
+
+def _real_paths():
+    """the linked folders' real paths, for Glob (it does not follow links)"""
+    pairs = (('records', RECORDS), ('reviews', REVIEWS), ('review', os.path.join(SHARED, 'review')),
+             ('library', os.path.join(SHARED, 'library')), ('tradesk', TRADESK))
+    return 'Glob paths: ' + ', '.join(f'{n}/ = {os.path.realpath(t)}' for n, t in pairs if os.path.isdir(t))
 
 
 # ---- routes
