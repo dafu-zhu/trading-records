@@ -8,9 +8,13 @@ shell, no internet, no MCP servers, no settings files. It reads the trader's fil
 the news reader (news.py), which has the internet and nothing of the trader's: the gate. A turn's stream is passed on
 as server-sent events; the turn finishes and is saved even when the page goes away.
 
+A side thread (an aside) is a chat with a `parent`: its first turn forks the parent's Claude session (--fork-session),
+so it knows the review so far and nothing asked in it goes back. Every aside answer ends with a ```takeaway line; the
+next message of the parent that names the aside carries that line, and only that line, into the review.
+
 Run: `uvicorn app.server:app` in chat/ (see ../README.md).
 """
-import asyncio, contextlib, datetime as dt, json, os, re, sys, time, uuid
+import asyncio, contextlib, datetime as dt, json, os, re, shutil, sys, time, uuid
 from zoneinfo import ZoneInfo
 
 from starlette.applications import Starlette
@@ -39,7 +43,13 @@ PROMPT = open(os.path.join(HERE, 'mentor.md')).read()
 NY = ZoneInfo('America/New_York')
 ID = re.compile(r'^[0-9a-f]{32}$')
 HEADERS = {'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store'}
+UNSENT_AGE = 24 * 3600  # an upload never sent with a message is deleted after a day
+TAKEAWAY = re.compile(r'```takeaway[ \t]*\n(.*?)(?:\n```|$)', re.S)
+ASIDE = ('[Side question: the trader opened this side thread from the review above; nothing said here goes back into that '
+         'conversation. Answer it. End every answer with a ```takeaway block: one line with what the review should remember '
+         'from this side thread so far (a fact, a correction, a decision), or `none`. The page hides that block.]\n\n')
 running: dict[str, 'Turn'] = {}
+refreshing = asyncio.Lock()  # a review and its aside may ask at once: one day build at a time
 
 
 # ---- stored chats: one JSON file each
@@ -49,6 +59,20 @@ def _path(cid): return os.path.join(CHATS, cid + '.json')
 def load(cid):
     if not ID.match(cid) or not os.path.exists(_path(cid)): return None
     return json.load(open(_path(cid)))
+
+
+def asides(pid):
+    """the side threads of chat `pid`"""
+    out = [load(f[:-5]) for f in os.listdir(CHATS) if f.endswith('.json')] if os.path.isdir(CHATS) else []
+    return [c for c in out if c and c.get('parent') == pid]
+
+
+def takeaway(parts):
+    """the last ```takeaway line of an answer: '' for none, None when the answer has no such block"""
+    found = TAKEAWAY.findall(''.join(p.get('text', '') for p in parts if p.get('type') == 'text'))
+    if not found: return None
+    line = ' '.join(found[-1].split()).strip('`')
+    return '' if line.lower().rstrip('.') in ('', 'none') else line
 
 
 def save(chat, touch=True):
@@ -62,6 +86,7 @@ def save(chat, touch=True):
 class Turn:
     def __init__(self, chat):
         self.chat, self.parts, self.subs, self.proc, self.status = chat, [], set(), None, 'Reading the day'
+        self.began = False  # the CLI started the session (its first event): later turns resume it
 
     def emit(self, ev):
         for q in self.subs: q.put_nowait(ev)
@@ -77,10 +102,10 @@ class Turn:
     def say(self, status):
         self.status = status; self.emit({'t': 'status', 'd': status})
 
-    async def run(self, text, model=None, effort=None, files=()):
+    async def run(self, text, model=None, effort=None, files=(), notes=()):
         chat = self.chat
         try:
-            await asyncio.to_thread(prepare.refresh)
+            async with refreshing: await asyncio.to_thread(prepare.refresh)
             await asyncio.to_thread(store.commit, 'Saved in Tradesk', 'Tradesk')  # the trader's own saves, as their own commit
             self._links()
             last = prepare.summary(prepare.days()[-1]) if prepare.days() else None
@@ -92,13 +117,19 @@ class Turn:
             briefs = sorted(f[:-3] for f in os.listdir(news.NEWS) if f.endswith('.md')) if os.path.isdir(news.NEWS) else []
             head = (f"[{now:%A %Y-%m-%d %H:%M} ET. Days with data: {', '.join(prepare.days()[-30:]) or 'none yet'}. "
                     f"News briefs (news/<day>.md): {', '.join(briefs[-10:]) or 'none yet'}. {_real_paths()}]\n\n")
+            if chat.get('parent'): head += ASIDE
+            if notes: head += ('[Side questions the trader asked since the last message, in side threads you did not see. '
+                               'What to remember from them:\n' + '\n'.join(f'- {n}' for n in notes) + ']\n\n')
             if files: head += 'Files attached to this message (read them with the Read tool):\n' + '\n'.join(files) + '\n\n'
             args = ['claude', '-p', '--output-format', 'stream-json', '--include-partial-messages', '--verbose', '--restricted',
                     '--tools', TOOLS, '--allowedTools', f'Edit(/{os.path.realpath(STORE)}/**)',  # writes: the review store only,
                     '--disallowedTools', f'Edit(/{os.path.realpath(STORE)}/thoughts/**)',            # never the trader's thoughts
                     '--permission-prompts', 'none', '--strict-mcp-config', '--disable-slash-commands', '--system-prompt', PROMPT,
                     '--add-dir', *[os.path.realpath(d) for d in (REVIEWS, RECORDS, TRADESK, STORE, os.path.join(SHARED, 'library')) if os.path.isdir(d)]]
-            args += ['--resume', chat['session']] if chat.get('started') else ['--session-id', chat['session']]
+            if chat.get('started'): args += ['--resume', chat['session']]
+            elif chat.get('parent'):  # an aside's first turn: a copy of the review so far, under its own session id
+                args += ['--resume', chat['fork'], '--fork-session', '--session-id', chat['session']]
+            else: args += ['--session-id', chat['session']]
             for flag, value in (('--model', model or os.environ.get('MENTOR_MODEL')), ('--effort', effort or os.environ.get('MENTOR_EFFORT'))):
                 if value: args += [flag, value]
             keep = ('PATH', 'HOME', 'LANG', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN')
@@ -129,7 +160,8 @@ class Turn:
                 self.add({'type': 'saved', 'files': await asyncio.to_thread(store.changed, sha)})
         except Exception as e:  # noqa: BLE001
             print('commit', repr(e), file=sys.stderr, flush=True)
-        chat['started'] = True
+        chat['started'] = chat.get('started') or self.began
+        if chat.get('parent') and (line := takeaway(self.parts)) is not None: chat['takeaway'] = line
         chat['messages'].append({'role': 'assistant', 'parts': self.parts, 't': time.time()})
         save(chat)
         running.pop(chat['id'], None)
@@ -138,7 +170,8 @@ class Turn:
     def _event(self, ev):
         """pass one line of the CLI's stream on; returns an error text when the turn failed"""
         kind = ev.get('type')
-        if kind == 'stream_event':
+        if kind == 'system' and ev.get('subtype') == 'init': self.began = True
+        elif kind == 'stream_event':
             e = ev['event']
             if e.get('type') == 'content_block_delta' and e['delta'].get('type') == 'text_delta': self.text(e['delta']['text'])
             elif e.get('type') == 'content_block_start' and e['content_block'].get('type') == 'thinking': self.say('Thinking')
@@ -201,7 +234,7 @@ async def chats(request):
     out = []
     for f in os.listdir(CHATS) if os.path.isdir(CHATS) else []:
         c = load(f[:-5]) if f.endswith('.json') else None
-        if not c: continue
+        if not c or c.get('parent'): continue
         texts = list(_texts(c))
         first = next((t for who, t in texts if who == 'you'), '')
         item = {'id': c['id'], 'title': c['title'], 'updated': c['updated'], 'busy': c['id'] in running,
@@ -236,39 +269,80 @@ async def chat(request):
     c = load(request.path_params['cid'])
     if not c: return JSONResponse({}, 404)
     if request.method == 'DELETE':
-        if c['id'] in running: return JSONResponse({}, 409)
-        os.remove(_path(c['id'])); return JSONResponse({})
-    return JSONResponse({'id': c['id'], 'title': c['title'], 'messages': c['messages'], 'busy': c['id'] in running})
+        gone = [c, *asides(c['id'])]
+        if any(x['id'] in running for x in gone): return JSONResponse({}, 409)
+        for x in gone:
+            for fid in (f for m in x['messages'] for f in m.get('uploads', ()) if ID.match(f)):  # its attachments go too
+                shutil.rmtree(os.path.join(UPLOADS, fid), ignore_errors=True)
+            os.remove(_path(x['id']))
+        return JSONResponse({})
+    return JSONResponse({'id': c['id'], 'title': c['title'], 'messages': c['messages'], 'busy': c['id'] in running,
+                         'parent': c.get('parent'), 'takeaway': c.get('takeaway', ''), 'sent': c.get('sent', '')})
 
 
 async def send(request):
-    """a message into a chat (cid 'new' starts one); the answer comes over /stream"""
+    """a message into a chat (cid 'new' starts one; with `parent`, a side thread of that chat); the answer comes over
+    /stream. `asides`: side threads of this chat whose takeaway goes with the message."""
     if not _json(request): return JSONResponse({}, 415)
     body = await request.json()
     text = str(body.get('text', '')).strip()
     model, effort = body.get('model'), body.get('effort')
-    files = []
+    files, fids = [], []
     for fid in list(body.get('files') or [])[:5]:
         folder = os.path.join(UPLOADS, fid) if isinstance(fid, str) and ID.match(fid) else ''
-        if os.path.isdir(folder): files += [f'uploads/{fid}/{n}' for n in os.listdir(folder)]
+        if os.path.isdir(folder):
+            files += [f'uploads/{fid}/{n}' for n in os.listdir(folder) if not n.startswith('.')]; fids.append(fid)
+            open(os.path.join(folder, '.sent'), 'w').close()  # kept: the chat refers to it
     if files and not text: text = 'Please read the attached file.'
     if not text or len(text) > 20000: return JSONResponse({'error': 'Empty or too long.'}, 400)
     cid = request.path_params['cid']
     if cid == 'new':
         c = {'id': uuid.uuid4().hex, 'session': str(uuid.uuid4()), 'title': ' '.join(text.split())[:60], 'messages': []}
+        if body.get('parent'):
+            p = load(str(body['parent']))
+            if not p or p.get('parent') or not p.get('started'): return JSONResponse({'error': 'Nothing to ask aside yet.'}, 400)
+            if p['id'] in running: return JSONResponse({'error': 'Still answering.'}, 409)
+            c |= {'parent': p['id'], 'fork': p['session'], 'takeaway': ''}
     else:
         c = load(cid)
         if not c: return JSONResponse({}, 404)
     if c['id'] in running: return JSONResponse({'error': 'Still answering.'}, 409)
-    c['messages'].append({'role': 'user', 'text': text, 'files': [os.path.basename(f) for f in files], 't': time.time()})
+    notes, carried = [], []
+    if not c.get('parent'):
+        for a in (load(str(x)) for x in list(body.get('asides') or [])[:10]):
+            if a and a.get('parent') == c['id'] and a.get('takeaway') and a['takeaway'] != a.get('sent'):
+                notes.append(a['takeaway']); carried.append({'id': a['id'], 'takeaway': a['takeaway']})
+                a['sent'] = a['takeaway']; save(a, touch=False)
+    c['messages'].append({'role': 'user', 'text': text, 'files': [os.path.basename(f) for f in files], 't': time.time(),
+                          **({'uploads': fids} if fids else {}), **({'asides': carried} if carried else {})})
     save(c)
     turn = running[c['id']] = Turn(c)
-    turn.task = asyncio.create_task(turn.run(text, model if model in MODELS else None, effort if effort in EFFORTS else None, files))
+    turn.task = asyncio.create_task(turn.run(text, model if model in MODELS else None, effort if effort in EFFORTS else None, files, notes))
     return JSONResponse({'id': c['id'], 'title': c['title']})
+
+
+def sweep(now=None):
+    """uploads never sent with a message (the page went away), a day after"""
+    now = now or time.time()
+    for fid in os.listdir(UPLOADS) if os.path.isdir(UPLOADS) else []:
+        folder = os.path.join(UPLOADS, fid)
+        if ID.match(fid) and not os.path.exists(os.path.join(folder, '.sent')) and now - os.path.getmtime(folder) > UNSENT_AGE:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+async def unupload(request):
+    """an attachment taken off before sending: its file goes too (a sent one stays: its chat refers to it)"""
+    fid = request.path_params['fid']
+    folder = os.path.join(UPLOADS, fid)
+    if not ID.match(fid) or not os.path.isdir(folder): return JSONResponse({}, 404)
+    if os.path.exists(os.path.join(folder, '.sent')): return JSONResponse({'error': 'Already sent.'}, 409)
+    shutil.rmtree(folder, ignore_errors=True)
+    return JSONResponse({})
 
 
 async def upload(request):
     """one file, sent as the request body, kept in the work folder for the mentor to read"""
+    await asyncio.to_thread(sweep)
     name = re.sub(r'[^\w. -]', '_', os.path.basename(request.query_params.get('name', ''))).strip()[-80:]
     if not name.lower().endswith(FILE_TYPES): return JSONResponse({'error': 'This file type is not supported.'}, 415)
     fid = uuid.uuid4().hex
@@ -382,6 +456,7 @@ async def lifespan(_app):
 app = Headers(Starlette(lifespan=lifespan, routes=[
     Route('/healthz', health),
     Route('/api/chats', chats), Route('/api/uploads', upload, methods=['POST']),
+    Route('/api/uploads/{fid}', unupload, methods=['DELETE']),
     Route('/api/chats/{cid}', chat, methods=['GET', 'DELETE']),
     Route('/api/chats/{cid}/messages', send, methods=['POST']),
     Route('/api/chats/{cid}/stream', stream),

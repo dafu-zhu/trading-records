@@ -17,8 +17,9 @@ The code is public (this repository). Every secret, chat and review stays in fil
 
 ## Status, 2026-12-12
 
-The review store, the gate and the review versions are built and tested locally (a review, a wrap-up, a trap and a
-card edit, refused writes, a restore, a news brief). Not deployed yet: the server runs the 2026-12-11 evening version.
+- Deployed 2026-12-12 night: the review store, the gate and the review versions.
+- Built and tested locally, not deployed: side threads (below) and attachment cleanup (an upload taken off before
+  sending is deleted at once, one never sent after a day, a chat's uploads with the chat).
 
 ## How it works
 
@@ -50,6 +51,35 @@ flowchart LR
    trade log it used. When the answer changed the review store, the server commits it (author "Mentor", subject = the
    question) and the answer's last part lists the changed files; the page then reloads the cards and the trap list.
 6. A follow-up question resumes the same Claude Code session, so the mentor remembers the chat.
+
+### Side threads
+
+A side thread holds follow-up questions that should not fill the review's context (user 2026-12-12).
+
+| Step | Review session | Side session |
+|---|---|---|
+| 1. Review: A, answer B | A, B | none |
+| 2. Side question C, answer D + takeaway D-2 | A, B (unchanged) | A, B, C, D (a fork of the review) |
+| 3. Next review message E | A, B, [D-2] E | kept, not read |
+
+- A side thread is a chat with `parent` (the review chat's id). Its first message (`POST /api/chats/new/messages`
+  with `"parent"`) runs `claude -p --resume <review session> --fork-session --session-id <its own>`: it starts with
+  the whole review, and the review's session never sees it. Refused while the review is answering (a fork would copy
+  a half-written turn).
+- Each of its messages starts with a note: answer the side question and end with a ```` ```takeaway ```` block, one
+  line of what the review should remember from the thread so far, or `none`. The page hides that block. The server
+  keeps the last one as the chat's `takeaway`.
+- The next review message names the side threads to carry (`"asides": [ids]`). The server puts their takeaways in
+  that message's first line, keeps them on the message (`asides`), and marks each as sent so a takeaway goes once.
+- The system prompt and the model stay the same in both threads, so the side thread's first turn reads the review's
+  cached prefix like any review turn.
+- `GET /api/chats` lists review chats only; deleting a review deletes its side threads.
+
+### Uploads
+
+`POST /api/uploads?name=` stores one file in `uploads/<id>/`. `DELETE /api/uploads/<id>` deletes one not yet sent
+(the page calls it when an attachment is taken off). A sent upload is marked and kept while its chat exists; an
+upload never sent is deleted a day later; deleting a chat deletes its uploads.
 
 ### The gate
 
@@ -162,6 +192,8 @@ Tradesk's page sends a model and an effort with each question; the server accept
 
 ## Change log
 
+- 2026-12-12 night: side threads (forked sessions, one takeaway line carried into the review); attachments taken
+  off before sending, never sent, or of a deleted chat are deleted.
 - 2026-12-12: the review store, the gate and versions (user 2026-12-11 night). The fixed daily review routine is gone:
   the mentor gathers the context (the constraint in force, the market from the news and earlier days, similar past
   trades), reviews trade by trade, and at "wrap up" writes the day review and trade notes; it fills cards and edits
