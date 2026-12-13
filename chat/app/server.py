@@ -330,11 +330,15 @@ def sweep(now=None):
             shutil.rmtree(folder, ignore_errors=True)
 
 
-async def unupload(request):
-    """an attachment taken off before sending: its file goes too (a sent one stays: its chat refers to it)"""
+async def uploaded(request):
+    """GET: the attached file, for its preview (sent or not); DELETE: an attachment taken off before sending, its file
+    goes too (a sent one stays: its chat refers to it)"""
     fid = request.path_params['fid']
     folder = os.path.join(UPLOADS, fid)
     if not ID.match(fid) or not os.path.isdir(folder): return JSONResponse({}, 404)
+    if request.method == 'GET':
+        names = [n for n in os.listdir(folder) if not n.startswith('.')]
+        return FileResponse(os.path.join(folder, names[0]), filename=names[0], content_disposition_type='inline') if names else JSONResponse({}, 404)
     if os.path.exists(os.path.join(folder, '.sent')): return JSONResponse({'error': 'Already sent.'}, 409)
     shutil.rmtree(folder, ignore_errors=True)
     return JSONResponse({})
@@ -456,7 +460,7 @@ async def lifespan(_app):
 app = Headers(Starlette(lifespan=lifespan, routes=[
     Route('/healthz', health),
     Route('/api/chats', chats), Route('/api/uploads', upload, methods=['POST']),
-    Route('/api/uploads/{fid}', unupload, methods=['DELETE']),
+    Route('/api/uploads/{fid}', uploaded, methods=['GET', 'DELETE']),
     Route('/api/chats/{cid}', chat, methods=['GET', 'DELETE']),
     Route('/api/chats/{cid}/messages', send, methods=['POST']),
     Route('/api/chats/{cid}/stream', stream),

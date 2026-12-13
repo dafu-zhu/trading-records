@@ -77,8 +77,9 @@ A side thread holds follow-up questions that should not fill the review's contex
 
 ### Uploads
 
-`POST /api/uploads?name=` stores one file in `uploads/<id>/`. `DELETE /api/uploads/<id>` deletes one not yet sent
-(the page calls it when an attachment is taken off). A sent upload is marked and kept while its chat exists; an
+`POST /api/uploads?name=` stores one file in `uploads/<id>/`. `GET /api/uploads/<id>` returns it (the page's
+preview, before and after sending). `DELETE /api/uploads/<id>` deletes one not yet sent (the page calls it when an
+attachment is taken off). A sent upload is marked and kept while its chat exists; an
 upload never sent is deleted a day later; deleting a chat deletes its uploads.
 
 ### The gate
