@@ -15,11 +15,12 @@ proxy and the trade log handover are described in Tradesk's `docs/mentor.md`.
 
 The code is public (this repository). Every secret, chat and review stays in files on the server that are not in git.
 
-## Status, 2026-12-12
+## Status, 2026-12-13
 
-- Deployed 2026-12-12 night: the review store, the gate and the review versions.
-- Built and tested locally, not deployed: side threads (below) and attachment cleanup (an upload taken off before
-  sending is deleted at once, one never sent after a day, a chat's uploads with the chat).
+- Deployed: the review store, the gate and the review versions (2026-12-12); side threads, attachment cleanup and
+  previews (2026-12-12 night, a4dfd7a).
+- Built and tested locally, not deployed: the books as text, the fuzzy book search, the books-first rule and page
+  citations (below, "Books").
 
 ## How it works
 
@@ -30,7 +31,7 @@ flowchart LR
   S -->|one process per question| M[mentor: claude -p, Read Grep Glob Edit Write]
   S -->|one process per day, the date only| N[news reader: claude -p, WebSearch WebFetch]
   N -->|its answer, written by server.py| B[news/day.md]
-  M -->|reads| W[work folder: days, news, records, uploads, tradesk, library]
+  M -->|reads| W[work folder: days, news, records, uploads, tradesk, library, books]
   M -->|writes only| R
   S -->|commits after each answer| G[(review.git, outside the store)]
 ```
@@ -82,11 +83,49 @@ preview, before and after sending). `DELETE /api/uploads/<id>` deletes one not y
 attachment is taken off). A sent upload is marked and kept while its chat exists; an
 upload never sent is deleted a day later; deleting a chat deletes its uploads.
 
+### Books
+
+The mentor searches the trader's books before it answers anything about method, and cites PDF pages, so the trader
+can open the cited page with its figures and tables (user 2026-12-13). For example, asked about a zone between two
+distributions, it finds
+*Mind Over Markets* PDF p. 45 ("The single prints separating the two distributions in a Double-Distribution Trend day
+become an important reference point…"), reads on to p. 46, and writes
+`[Mind Over Markets, PDF p. 45](book:mind-over-markets/45)`; Tradesk shows that as a link that opens the PDF at
+page 45.
+
+[`app/books.py`](app/books.py) turns each PDF in `library/` into one folder in the work folder:
+
+| File | Content |
+|---|---|
+| `books/README.md` | every book: its folder, title and PDF |
+| `books/<book>/README.md` | the book's contents (the PDF outline, with PDF pages) and the pages without text (figures, scans) |
+| `books/<book>/p045.txt` | the text of PDF page 45, a paragraph per line |
+
+- **PDF pages, never printed pages.** File `p045.txt` is page 45 of the PDF as a viewer counts it (in *Mind Over
+  Markets* that page is printed "25").
+- **Text made searchable.** A paragraph is one line: printed line breaks and the hyphens of split words are removed,
+  and ligatures are spelled out (`ﬁ` becomes `fi`), so a phrase is found where the printed line broke. The text comes
+  from PyMuPDF; the five books are about 3.4 MB of text, built in about 10 s.
+- **When it builds.** At start-up (in the background) and before each answer, for a PDF that is new or changed (size
+  or time). Each book builds in its own subprocess, so a damaged PDF cannot stop the server. A book whose PDF is
+  gone is removed.
+- **Fuzzy search.** [`app/booksearch.py`](app/booksearch.py) gives the mentor one tool, `search_books`, an MCP
+  server on stdio that each mentor process starts (`--mcp-config`). It ignores case, hyphens and punctuation, cuts
+  words to their stem (Snowball English: "trades", "traded" and "trading" all match "trade"), matches misspellings by
+  similarity (rapidfuzz, ratio 84 or more), and ranks paragraphs by BM25, then by how many of the query's words they
+  hold and whether they hold them in order. Example: "double distribution single prints" returns *Mind Over Markets*
+  PDF p. 45 and p. 46 first; "distrubution trend day" still finds p. 45. The index (about 6,300 paragraphs) builds at
+  the first search in 0.4 s; a search takes 30 to 110 ms.
+- **The books-first rule** ([`app/mentor.md`](app/mentor.md), "Their books first, always"): whenever a question or
+  a trade touches method, the mentor searches the books before it answers, quotes the sentence or two that matter
+  and cites only pages it read. A trade in a day review includes what the books say about its setup.
+- `GET /api/library/<book>` returns a book's PDF by its folder name (404 for any other name), for the page's viewer.
+
 ### The gate
 
 | Process | Tools | Can open | Input |
 |---|---|---|---|
-| mentor | Read, Grep, Glob, Edit, Write | the work folder, the review store, the library, the Tradesk source | the trader's question |
+| mentor | Read, Grep, Glob, Edit, Write, `search_books` | the work folder (with the books as text), the review store, the library, the Tradesk source | the trader's question |
 | news reader ([`app/news.py`](app/news.py)) | WebSearch, WebFetch | nothing: an empty working folder, its own empty CLI config | `Date: YYYY-MM-DD`, checked, plus [`app/news.md`](app/news.md) |
 
 Both run with `--restricted` (no shell or code tools, file tools confined to the given folders), no MCP servers and no
@@ -129,6 +168,7 @@ a hook or a config that git would run. Git also runs with hooks off ([`app/store
 | `reviews/<day>/` | the sources of some of them (`src/`) | this repository |
 | `uploads/<id>/` | files attached in the chat (PDF, images, text; 32 MB each) | `server.py` |
 | `library/` | the trader's books (PDF) | the trader, on the server |
+| `books/<book>/` | the same books as text, a file per PDF page | `books.py` |
 | `tradesk/` | tracked source files of Tradesk (`core`, `backend`, `frontend/src`, `docs`, `strategy`) | [`deploy/export.sh`](deploy/export.sh), with `git archive` (no `.env`, no data) |
 
 ### Where the secrets are
@@ -167,7 +207,8 @@ Needs the `claude` program signed in. Point the folders at local copies and star
 export MENTOR_DATA=/tmp/mentor/data MENTOR_FILLS=/tmp/mentor/tradelog MENTOR_NQ=/tmp/mentor/nq \
        MENTOR_JOURNAL=/tmp/mentor/journal MENTOR_REPO=$PWD/.. MENTOR_TRADESK=~/GitHub/tradesk \
        MENTOR_STORE=/tmp/mentor/review MENTOR_STORE_GIT=/tmp/mentor/review.git MENTOR_NEWS_CLI=~/.claude
-uv run --with starlette --with uvicorn --with numpy uvicorn app.server:app --port 8780
+uv run --with starlette --with uvicorn --with numpy --with pymupdf==2.2 --with rapidfuzz==3.14.7 \
+       --with snowballstemmer==3.2.1 --with mcp==2.3.0 uvicorn app.server:app --port 8780
 ```
 
 `MENTOR_FILLS` holds the `<day>.json` trade logs (`{"day", "trades"}`, as Tradesk writes them), `MENTOR_NQ` the
@@ -193,6 +234,9 @@ Tradesk's page sends a model and an effort with each question; the server accept
 
 ## Change log
 
+- 2026-12-13: the books as text with PDF pages, the fuzzy book search, the books-first rule for anything about
+  method, and page citations the trader can open (user: the mentor had never opened a book; it must look in the
+  books first, as a habit, and say which page to read). Replaced: reading the PDFs directly, which no chat had done.
 - 2026-12-12 night: side threads (forked sessions, one takeaway line carried into the review); attachments taken
   off before sending, never sent, or of a deleted chat are deleted.
 - 2026-12-12: the review store, the gate and versions (user 2026-12-11 night). The fixed daily review routine is gone:

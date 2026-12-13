@@ -21,7 +21,7 @@ from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import news, prepare
+from . import books, news, prepare
 from .store import STORE, store
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -35,6 +35,8 @@ REVIEW_FILE = re.compile(r'^\d{4}-\d{2}-\d{2}\.md$')  # a day review in the stor
 TRADESK = os.environ.get('MENTOR_TRADESK', os.path.join(DATA, 'tradesk'))  # tracked files of the Tradesk repo, no secrets
 SHARED = os.environ.get('MENTOR_SHARED', '/src/mentor')                  # Tradesk's library/ (books); review/ is STORE
 TOOLS = 'Read,Grep,Glob,Edit,Write'  # no web tool, ever: the news comes through news.py (the gate)
+SEARCH = 'mcp__library__search_books'  # the fuzzy book search (booksearch.py), the mentor's one MCP tool
+LIBRARY_MCP = json.dumps({'mcpServers': {'library': {'command': sys.executable, 'args': [os.path.join(HERE, 'booksearch.py'), books.OUT]}}})
 MODELS = ('claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5')  # the page's choices
 UPLOADS, MAX_UPLOAD = os.path.join(WORK, 'uploads'), 32 * 1024 * 1024
 FILE_TYPES = ('.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.txt', '.md', '.csv', '.json')
@@ -105,7 +107,9 @@ class Turn:
     async def run(self, text, model=None, effort=None, files=(), notes=()):
         chat = self.chat
         try:
-            async with refreshing: await asyncio.to_thread(prepare.refresh)
+            async with refreshing:
+                await asyncio.to_thread(prepare.refresh)
+                await asyncio.to_thread(books.refresh)  # a book added to the library: its text first
             await asyncio.to_thread(store.commit, 'Saved in Tradesk', 'Tradesk')  # the trader's own saves, as their own commit
             self._links()
             last = prepare.summary(prepare.days()[-1]) if prepare.days() else None
@@ -122,9 +126,9 @@ class Turn:
                                'What to remember from them:\n' + '\n'.join(f'- {n}' for n in notes) + ']\n\n')
             if files: head += 'Files attached to this message (read them with the Read tool):\n' + '\n'.join(files) + '\n\n'
             args = ['claude', '-p', '--output-format', 'stream-json', '--include-partial-messages', '--verbose', '--restricted',
-                    '--tools', TOOLS, '--allowedTools', f'Edit(/{os.path.realpath(STORE)}/**)',  # writes: the review store only,
+                    '--tools', TOOLS, '--allowedTools', f'Edit(/{os.path.realpath(STORE)}/**)', SEARCH,  # writes: the store only,
                     '--disallowedTools', f'Edit(/{os.path.realpath(STORE)}/thoughts/**)',            # never the trader's thoughts
-                    '--permission-prompts', 'none', '--strict-mcp-config', '--disable-slash-commands', '--system-prompt', PROMPT,
+                    '--permission-prompts', 'none', '--strict-mcp-config', '--mcp-config', LIBRARY_MCP, '--disable-slash-commands', '--system-prompt', PROMPT,
                     '--add-dir', *[os.path.realpath(d) for d in (REVIEWS, RECORDS, TRADESK, STORE, os.path.join(SHARED, 'library')) if os.path.isdir(d)]]
             if chat.get('started'): args += ['--resume', chat['session']]
             elif chat.get('parent'):  # an aside's first turn: a copy of the review so far, under its own session id
@@ -189,6 +193,7 @@ class Turn:
         st = os.path.realpath(STORE)
         rel = lambda p: ('review/' + os.path.relpath(p, st)) if p and p.startswith(st + '/') else os.path.relpath(p, WORK) if p and p.startswith(WORK) else (p or '')
         if inp.get('file_path'): return rel(inp['file_path'])
+        if inp.get('query'): return f"books: {inp['query']}"  # search_books
         return ' in '.join(x for x in (inp.get('pattern', ''), rel(inp.get('path', ''))) if x)
 
     @staticmethod
@@ -344,6 +349,13 @@ async def uploaded(request):
     return JSONResponse({})
 
 
+async def library(request):
+    """a book's PDF by its folder name in books/ (a citation's `book:<name>/<page>`), for the page that opens it"""
+    pdf = books.pdf(request.path_params['name'])
+    if not pdf: return JSONResponse({}, 404)
+    return FileResponse(pdf, media_type='application/pdf', filename=os.path.basename(pdf), content_disposition_type='inline')
+
+
 async def upload(request):
     """one file, sent as the request body, kept in the work folder for the mentor to read"""
     await asyncio.to_thread(sweep)
@@ -452,15 +464,19 @@ class Headers:
 @contextlib.asynccontextmanager
 async def lifespan(_app):
     await asyncio.to_thread(store.ensure)
-    task = asyncio.create_task(news.loop())
+
+    async def library_text():  # the library as text, without holding up the start; one build at a time
+        async with refreshing: await asyncio.to_thread(books.refresh)
+    tasks = [asyncio.create_task(library_text()), asyncio.create_task(news.loop())]
     yield
-    task.cancel()
+    for t in tasks: t.cancel()
 
 
 app = Headers(Starlette(lifespan=lifespan, routes=[
     Route('/healthz', health),
     Route('/api/chats', chats), Route('/api/uploads', upload, methods=['POST']),
     Route('/api/uploads/{fid}', uploaded, methods=['GET', 'DELETE']),
+    Route('/api/library/{name}', library),
     Route('/api/chats/{cid}', chat, methods=['GET', 'DELETE']),
     Route('/api/chats/{cid}/messages', send, methods=['POST']),
     Route('/api/chats/{cid}/stream', stream),
